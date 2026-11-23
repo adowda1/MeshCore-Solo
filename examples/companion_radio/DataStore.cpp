@@ -601,6 +601,9 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
 }
 
 void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
+  // QSPI didn't mount (detachSecondaryFS): the contacts are on it, untouched. Saving them to the 28 KB
+  // internal flash instead could fill it and break the identity / settings saves -- keep them in RAM.
+  if (_fsExtraFailed) return;
   FILESYSTEM* fs = _getContactsChannelsFS();
   // Write to a temp file, then atomically rename it over /contacts3 only once
   // every record has written cleanly. The old code truncated /contacts3 up
@@ -732,6 +735,7 @@ bool DataStore::loadChannels(DataStoreHost* host) {
 }
 
 void DataStore::saveChannels(DataStoreHost* host) {
+  if (_fsExtraFailed) return;   // as saveContacts: the channels stay on the QSPI chip that didn't mount
   FILESYSTEM* fs = _getContactsChannelsFS();
   // Same atomic temp-then-rename pattern as saveContacts() — never truncate the
   // live /channels3 before the new copy is fully written.

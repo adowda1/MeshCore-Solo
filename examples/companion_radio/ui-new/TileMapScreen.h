@@ -6,8 +6,8 @@
 //         ZOOM mode: up zooms in, down zooms out, left jumps back to you; Enter returns to MOVE.
 //         Hold Enter: back to you. Back leaves the map.
 // Each part of the screen shows the most detailed tile the pack has there; past it, tiles are magnified
-// (up to MAX_MAGNIFY zoom levels). The corner shows the zoom, and "<11" when the tile under the centre is
-// a magnified zoom 11 one.
+// (up to MAX_MAGNIFY zoom levels). The corner shows the zoom ("z13"), "<11" when the tile under the centre
+// is a magnified zoom 11 one, and brackets ("[z13]") while the joystick is in ZOOM mode.
 //
 // Memory: the two 1 KB strip buffers are taken from the heap only while a frame is drawn, and the pack
 // file is open only while the map is the current screen (closed by onHide()).
@@ -23,7 +23,11 @@ public:
 
   explicit TileMapScreen(UITask* task) : _task(task) {}
 
+  // GPS stays on (not duty-cycled) while the map follows you, for 3 minutes after the last key (UITask).
+  bool wantsLiveGps() const { return _pack.ok() && _follow && millis() - _last_key_ms < 180000UL; }
+
   void onShow() override {
+    _last_key_ms = millis();
     _zoom_mode = false;
     _error = 0;
     openPack();
@@ -35,6 +39,7 @@ public:
   void onHide() { closePack(); }
 
   bool handleInput(char c) override {
+    _last_key_ms = millis();
     if (c == KEY_CANCEL) { _task->leaveTool(); return true; }
     if (!_pack.ok()) return false;
     const int w = _w > 0 ? _w : 250, h = _h > 0 ? _h : 122;
@@ -72,7 +77,12 @@ public:
 
     int32_t lat = 0, lon = 0;
     const bool gps = _task->currentLocation(lat, lon);
-    if (gps && _follow) toWorld(lat, lon, _view.z, _view.cx, _view.cy);
+    if (gps && _follow) {
+      // Re-centre only once you are a fifth of the screen off centre: GPS wobble would otherwise shift the
+      // whole map (and refresh the panel) on every fix.
+      int32_t x, y; toWorld(lat, lon, _view.z, x, y);
+      if (abs(x - _view.cx) > _w / 5 || abs(y - _view.cy) > _h / 5) { _view.cx = x; _view.cy = y; }
+    }
 
     // The map: the area is white from startFrame(); draw the black pixels.
     uint8_t* buf = (uint8_t*)malloc(2 * tilemap::STRIP_BYTES);
@@ -94,10 +104,17 @@ public:
 
 private:
   // LittleFS file as the pack's byte source.
+  // A seek costs LittleFS v1 a walk of the file's block list, so a read that continues where the last one
+  // ended skips it.
   struct FileSource : tilemap::PackSource {
     File* f = nullptr;
+    uint32_t pos = 0xFFFFFFFF;
     bool readAt(uint32_t off, uint8_t* b, uint32_t n) override {
-      return f && f->seek(off) && f->read(b, n) == (int)n;
+      if (!f) return false;
+      if (off != pos && !f->seek(off)) { pos = 0xFFFFFFFF; return false; }
+      const bool ok = f->read(b, n) == (int)n;
+      pos = ok ? off + n : 0xFFFFFFFF;
+      return ok;
     }
   };
 
@@ -107,6 +124,7 @@ private:
   tilemap::TilePack _pack;
   tilemap::View _view;
   bool _follow = true, _zoom_mode = false;
+  uint32_t _last_key_ms = 0;
   uint8_t _error = 0;
   int _w = 0, _h = 0;
 
@@ -123,7 +141,7 @@ private:
     if (!fs || !fs->exists(PATH)) return;
     _file = new File(ds->openRead(fs, PATH));
     if (!_file || !*_file) { closePack(); return; }
-    _src.f = _file;
+    _src.f = _file; _src.pos = 0;
     if (_pack.open(&_src, _file->size()) != tilemap::OpenResult::OK) closePack();
   }
 
@@ -265,8 +283,10 @@ private:
     int src = -1;
     tilemap::Entry e;
     if (tilemap::sourceFor(_pack, _view.z, _view.cx >> 8, _view.cy >> 8, e)) src = e.z;
-    int n = snprintf(t, sizeof(t), "%sz%d", _zoom_mode ? "ZOOM " : (_follow ? "" : "MOVE "), _view.z);
-    if (src >= 0 && src != _view.z) snprintf(t + n, sizeof(t) - n, " <%d", src);
+    // "z13", "z13<11" (a zoom 11 tile magnified), "[z13]" while the joystick zooms: 8 characters at most.
+    int n = snprintf(t, sizeof(t), "%sz%d", _zoom_mode ? "[" : "", _view.z);
+    if (src >= 0 && src != _view.z) n += snprintf(t + n, sizeof(t) - n, "<%d", src);
+    if (_zoom_mode) snprintf(t + n, sizeof(t) - n, "]");
     textBox(d, _w - d.getTextWidth(t) - 3, 2, t);
   }
 

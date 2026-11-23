@@ -2083,6 +2083,9 @@ void UITask::loop() {
         || (curr == status_screen && ((StatusScreen*)status_screen)->wantsLiveGps())
         || (curr == nearby_screen && ((NearbyScreen*)nearby_screen)->isNavigating())
         || (curr == trail_screen && ((TrailScreen*)trail_screen)->wpNeedsLiveGps())
+#if FEAT_TILE_MAP
+        || (tilemap && curr == tilemap && static_cast<TileMapScreen*>(tilemap)->wantsLiveGps())
+#endif
         || (curr == messages_screen && ((MessagesScreen*)messages_screen)->navActive())
         || the_mesh.isGpsFixPending();
     _sensors->setGpsKeepAwake(gps_needed_live);

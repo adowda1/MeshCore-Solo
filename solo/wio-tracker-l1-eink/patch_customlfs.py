@@ -49,6 +49,17 @@ POWER = [
   bool qspiWake();
   void qspiSleep();
   bool _qspi_asleep = false;"""),
+  # A reset (reboot, UF2 flash, watchdog) leaves the chip in deep power-down, where it answers the JEDEC ID
+  # with FF FF FF: release it before detectChip(), whatever state it was left in.
+  ("src/CustomLFS_QSPIFlash.cpp", """  // Detect flash chip
+  if (!detectChip()) {""", """  // Detect flash chip -- first out of deep power-down, in case qspiSleep() left it there before a reset
+  {
+    nrf_qspi_cinstr_conf_t wake = { .opcode = 0xAB, .length = NRF_QSPI_CINSTR_LEN_1B, .io2_level = true,
+                                    .io3_level = true, .wipwait = false, .wren = false };
+    nrfx_qspi_cinstr_xfer(&wake, NULL, NULL);
+    delayMicroseconds(50);
+  }
+  if (!detectChip()) {"""),
   ("src/CustomLFS_QSPIFlash.cpp", """  bool result = fs->qspiRead(addr, buffer, size);""",
    """  bool result = fs->qspiWake() && fs->qspiRead(addr, buffer, size);
   fs->qspiSleep();"""),
@@ -83,7 +94,12 @@ bool CustomLFS_QSPIFlash::qspiWake()
   if (!_qspi_asleep) return true;
   nrf_qspi_enable(NRF_QSPI);
   NRF_QSPI->TASKS_ACTIVATE = 1;
-  if (!waitForQSPIReady()) return false;            // 5 s timeout inside: an I/O error, not a hang
+  // Ready in microseconds; waitForQSPIReady() polls in whole milliseconds, too slow for every access.
+  const uint32_t t0 = millis();
+  while (!((NRF_QSPI->STATUS & 0x08) && !(NRF_QSPI->STATUS & 0x01000000))) {
+    if (millis() - t0 > 2000) return false;         // an I/O error, not a hang
+    delayMicroseconds(5);
+  }
   nrf_qspi_cinstr_conf_t cfg = { .opcode = 0xAB, .length = NRF_QSPI_CINSTR_LEN_1B, .io2_level = true,
                                  .io3_level = true, .wipwait = false, .wren = false };
   if (nrfx_qspi_cinstr_xfer(&cfg, NULL, NULL) != NRFX_SUCCESS) return false;   // release from deep power-down

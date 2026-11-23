@@ -107,12 +107,18 @@ public:
         _index != HEADER || _data != HEADER + (uint32_t)_count * ENTRY || _data > _total)
       return OpenResult::BAD_LENGTH;
     _src = src;
-    // Per-zoom ranges of the sorted index (first entry, count): one pass over the z bytes.
+    // Per-zoom ranges of the sorted index (first entry, count): one pass, 9 entries per read. (A read per
+    // entry cost LittleFS v1 a block-list walk each: 3,390 flash reads for 315 tiles; this is ~35.)
     memset(_zfirst, 0, sizeof(_zfirst)); memset(_zcount, 0, sizeof(_zcount));
-    for (uint16_t i = 0; i < _count; i++) {
-      uint8_t z;
-      if (!_src->readAt(_index + (uint32_t)i * ENTRY, &z, 1) || z > MAX_Z) { _src = nullptr; return OpenResult::BAD_LENGTH; }
-      if (_zcount[z]++ == 0) _zfirst[z] = i;
+    uint8_t chunk[9 * ENTRY];
+    for (uint16_t i = 0; i < _count; ) {
+      const uint16_t k = _count - i < 9 ? _count - i : 9;
+      if (!_src->readAt(_index + (uint32_t)i * ENTRY, chunk, k * ENTRY)) { _src = nullptr; return OpenResult::BAD_LENGTH; }
+      for (uint16_t j = 0; j < k; j++, i++) {
+        const uint8_t z = chunk[j * ENTRY];
+        if (z > MAX_Z) { _src = nullptr; return OpenResult::BAD_LENGTH; }
+        if (_zcount[z]++ == 0) _zfirst[z] = i;
+      }
     }
     return OpenResult::OK;
   }
