@@ -15,6 +15,9 @@ public:
     ACT_NEARBY, ACT_LIVESHARE, ACT_TRAIL, ACT_LOCATOR, ACT_COMPASS,
     ACT_SOS, ACT_BOT, ACT_AUTOADVERT, ACT_REPEATER, ACT_ADMIN,
     ACT_CLOCK, ACT_RINGTONE, ACT_FLASHLIGHT
+#if FEAT_TILE_MAP
+    , ACT_TILEMAP
+#endif
 #if defined(PIN_GPIO1)
     , ACT_GPIO
 #endif
@@ -53,6 +56,9 @@ public:
       case ACT_CLOCK:       task->gotoClockTools();        break;
       case ACT_RINGTONE:    task->gotoRingtoneEditor();    break;
       case ACT_FLASHLIGHT:  task->gotoFlashlight();        break;
+#if FEAT_TILE_MAP
+      case ACT_TILEMAP:     task->gotoTileMap();           break;
+#endif
 #if defined(PIN_GPIO1)
       case ACT_GPIO:        task->gotoGpioScreen();        break;
 #endif
@@ -122,6 +128,9 @@ public:
 ToolsScreen::Action ToolsScreen::s_recent[ToolsScreen::RECENT_MAX] = { ACT_NEARBY, ACT_LIVESHARE };
 
 const ToolsScreen::Tool ToolsScreen::LOCATION_TOOLS[] = {
+#if FEAT_TILE_MAP
+  { "Map",             ACT_TILEMAP },
+#endif
   { "Nodes",           ACT_NEARBY },
   { "Live Share",      ACT_LIVESHARE },
   { "Trail",           ACT_TRAIL },

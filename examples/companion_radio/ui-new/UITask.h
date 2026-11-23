@@ -151,6 +151,7 @@ class UITask : public UITaskBase, public UiCoreHost {
   UIScreen* repeater_screen = nullptr;
   UIScreen* clock_tools = nullptr;
   UIScreen* flashlight = nullptr;   // not on e-ink (Features::IS_EINK)
+  UIScreen* tilemap = nullptr;      // FEAT_TILE_MAP
 #if defined(PIN_GPIO1)
   UIScreen* gpio_screen = nullptr;
 #endif
@@ -456,6 +457,7 @@ public:
   void gotoGpioScreen();   // no-op on boards without user GPIO pins (see PIN_GPIO1)
   void gotoClockTools();   // Alarm / Timer / Stopwatch (from the home Clock page)
   void gotoFlashlight();
+  void gotoTileMap();
   void gotoSosScreen();
   void pickSosContact(int slot);           // open the Direct list for an SOS slot
   // SOS: the full-screen status over everything, also on a locked device. Back

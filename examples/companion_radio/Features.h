@@ -53,6 +53,12 @@
   #endif
 #endif
 
+// Offline raster map from a tile pack on the QSPI flash (ui-core/TileMap.h, ui-new/TileMapScreen.h, the
+// USB loader MyMeshMapTiles.h). Turned on by the boards' own build flags (-D FEAT_TILE_MAP=1).
+#ifndef FEAT_TILE_MAP
+  #define FEAT_TILE_MAP 0
+#endif
+
 // The display rotation at which the joystick's own up reads as up. An e-ink
 // panel turned from it turns the joystick with it (UITask), on top of the
 // Joystick setting. Unset, the build's own rotation: only a flip turns it.
