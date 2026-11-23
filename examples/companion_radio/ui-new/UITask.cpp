@@ -117,6 +117,7 @@ static const telemetry::Style L1_INFO      = { "\xc2\xb0", true,  false, 5 };
 #include "FlashlightScreen.h"
 #if FEAT_TILE_MAP
 #include "TileMapScreen.h"
+static TileMapScreen* s_tilemap_screen = nullptr;
 #endif
 #include "ToolsScreen.h"
 #include "CalendarView.h"       // the month under a tall clock, Clock tools › Calendar
@@ -253,6 +254,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   if (!Features::IS_EINK) flashlight = new FlashlightScreen(this);
 #if FEAT_TILE_MAP
   tilemap = new TileMapScreen(this);
+  s_tilemap_screen = static_cast<TileMapScreen*>(tilemap);
 #endif
 #if defined(PIN_GPIO1)
   gpio_screen        = new GpioScreen(this, node_prefs);
@@ -304,6 +306,10 @@ void UITask::gotoRepeaterScreen()  { setCurrScreen(repeater_screen); }
 void UITask::gotoClockTools()      { setCurrScreen(clock_tools); }
 void UITask::gotoFlashlight()      { setCurrScreen(flashlight); }
 void UITask::gotoTileMap()         { setCurrScreen(tilemap); }
+#if FEAT_TILE_MAP
+// Called by the tile loader (MyMeshMapTiles.h) before it deletes the pack file.
+void tilemapReleasePack() { if (s_tilemap_screen) s_tilemap_screen->onHide(); }
+#endif
 void UITask::gotoGpioScreen() {
 #if defined(PIN_GPIO1)
   setCurrScreen(gpio_screen);

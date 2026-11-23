@@ -60,7 +60,15 @@ public:
   int render(DisplayDriver& display) override {
     _w = display.width(); _h = display.height();
     display.setTextSize(1);
-    if (!_pack.ok()) { renderNoMap(display); return 30000; }
+    if (the_mesh.mapUploadActive()) {
+      closePack();
+      char t[32]; snprintf(t, sizeof(t), "Receiving map %lu%%", (unsigned long)the_mesh.mapUploadProgress());
+      display.setColor(UIColor::primary_txt);
+      display.drawTextCentered(_w / 2, _h / 2, t);
+      return 2000;
+    }
+    if (!_pack.ok()) { openPack(); if (_pack.ok()) centreStart(); }
+    if (!_pack.ok()) { renderNoMap(display); return 5000; }
 
     int32_t lat = 0, lon = 0;
     const bool gps = _task->currentLocation(lat, lon);

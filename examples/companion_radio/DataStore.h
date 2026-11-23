@@ -17,6 +17,7 @@ public:
 class DataStore {
   FILESYSTEM* _fs;
   FILESYSTEM* _fsExtra;
+  FILESYSTEM* _fsExtraFailed = nullptr;   // the QSPI flash when it would not mount (see detachSecondaryFS)
   mesh::RTCClock* _clock;
   IdentityStore identity_store;
 
@@ -31,6 +32,10 @@ public:
   bool formatFileSystem();
   FILESYSTEM* getPrimaryFS() const { return _fs; }
   FILESYSTEM* getSecondaryFS() const { return _fsExtra; }
+  // The QSPI flash would not mount and was not formatted (MeshCore #3441): run on the board's own flash
+  // this session, leave its data alone. A factory reset (formatFileSystem) still formats it.
+  void detachSecondaryFS() { if (_fsExtra) { _fsExtraFailed = _fsExtra; _fsExtra = nullptr; } }
+  bool secondaryFSFailed() const { return _fsExtraFailed != nullptr; }
   // Where bulk files go (planned routes): the QSPI flash where there is one,
   // else the board's own FS (an ESP32's spiffs partition, the sim's disk).
   FILESYSTEM* getBulkFS() const { return _fsExtra ? _fsExtra : _fs; }

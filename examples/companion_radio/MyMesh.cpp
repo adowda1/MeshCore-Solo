@@ -77,6 +77,7 @@
 #define CMD_SEND_RAW_PACKET           65
 #define CMD_RUN_CLI_COMMAND           66  // v14+
 #if FEAT_ROUTES
+#define CMD_MAP_TILES                  0x7C   // map tile pack upload (Solo fork; MyMeshMapTiles.h)
 #define CMD_ROUTE                      0x7D   // planned routes: list, upload, delete (Solo; MyMeshRoutes.h)
 #endif
 #ifdef ENABLE_SCREENSHOT
@@ -2787,6 +2788,10 @@ void MyMesh::handleCmdFrame(size_t len) {
   } else if (cmd_frame[0] == CMD_ROUTE) {
     handleRouteCommand(cmd_frame, len);
 #endif
+#if FEAT_TILE_MAP
+  } else if (cmd_frame[0] == CMD_MAP_TILES) {
+    handleMapTilesCommand(cmd_frame, len);
+#endif
 #ifdef ENABLE_SCREENSHOT
   } else if (cmd_frame[0] == CMD_GET_SCREENSHOT) {
     handleScreenshotRequest();
@@ -3031,6 +3036,9 @@ void MyMesh::checkSerialInterface() {
 
 void MyMesh::loop() {
   BaseChatMesh::loop();
+#if FEAT_TILE_MAP
+  mapUploadPoll();
+#endif
 
   // APC: a tracked channel/flood send that no repeater echoed within the window is
   // treated as a lost confirmation → ramp power up (lets channel sends recover).
@@ -3196,5 +3204,6 @@ bool MyMesh::hasPendingWork() const {
 #include "MyMeshApc.h"
 #include "MyMeshScreenshot.h"
 #include "MyMeshRoutes.h"
+#include "MyMeshMapTiles.h"
 #include "MyMeshBot.h"
 #include "MyMeshCli.h"

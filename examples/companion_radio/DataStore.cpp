@@ -82,7 +82,7 @@ void DataStore::begin() {
   _ContactsChannelsTotalBlocks = _getContactsChannelsFS()->_getFS()->cfg->block_count;
   checkAdvBlobFile();
   #if defined(EXTRAFS) || defined(QSPIFLASH)
-  migrateToSecondaryFS();
+  if (_fsExtra) migrateToSecondaryFS();
   #endif
 #else
   // init 'blob store' support
@@ -209,7 +209,9 @@ bool DataStore::removeFile(FILESYSTEM* fs, const char* filename) {
 bool DataStore::formatFileSystem() {
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   if (_fsExtra == nullptr) {
-    return _fs->format();
+    bool ok = _fs->format();
+    if (_fsExtraFailed) ok = _fsExtraFailed->format() && ok;   // the user asked: now it may be formatted
+    return ok;
   } else {
     return _fs->format() && _fsExtra->format();
   }

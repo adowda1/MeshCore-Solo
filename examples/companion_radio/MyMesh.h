@@ -692,6 +692,12 @@ private:
   bool isValidClientRepeatFreq(uint32_t f) const;
 #if FEAT_ROUTES
   void handleRouteCommand(const uint8_t* frame, size_t len);   // MyMeshRoutes.h
+  void handleMapTilesCommand(const uint8_t* frame, size_t len);   // MyMeshMapTiles.h
+public:
+  bool mapUploadActive() const;          // a tile pack upload is in progress (MyMeshMapTiles.h)
+  uint32_t mapUploadProgress() const;    // its percentage
+private:
+  void mapUploadPoll();                  // drops a stalled upload's temp file; a stray one at boot
 #endif
 #ifdef ENABLE_SCREENSHOT
   void handleScreenshotRequest();

@@ -263,6 +263,10 @@ void setup() {
     if (!QSPIFlash.begin()) {
       // debug output might not be available at this point, might be too early. maybe should fall back to InternalFS here?
       MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: failed to initialize");
+    #if FEAT_TILE_MAP   // L1 solo builds, whose CustomLFS carries the #3441 patch (patch_customlfs.py)
+      // Not formatted: keep its data, run on the internal flash this session (contacts saved there meanwhile).
+      store.detachSecondaryFS();
+    #endif
     } else {
       MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: initialized successfully");
     }
@@ -413,6 +417,10 @@ void setup() {
   if (disp && the_mesh.getNodePrefs())
     disp->setBrightness(the_mesh.getNodePrefs()->display_brightness);
   ui_task.begin(disp, &sensors, the_mesh.getNodePrefs());  // still want to pass this in as dependency, as prefs might be moved
+#if FEAT_TILE_MAP
+  if (store.secondaryFSFailed())
+    ui_task.showAlert("Flash storage didn't mount: contacts & map not loaded. Restart; if it stays, Factory reset formats it", 15000);
+#endif
   the_mesh.setListener(ui_task.meshListener());
 #ifdef DISPLAY_HAS_BUSY_PUMP
   if (disp) disp->setBusyPumpFn(pumpRadioDuringDisplayBusyWait, nullptr);
