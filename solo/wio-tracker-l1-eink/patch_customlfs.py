@@ -35,6 +35,80 @@ HDR_NEW = """  bool isReady() const { return _qspi_initialized && !_operation_pe
   bool mountRefused() const { return _mount_refused; }
   bool _mount_refused = false;"""
 
+# --- QSPI power (nRF52840 anomaly 122: "QSPI uses current after being disabled") -------------------------------
+# The library activates QSPI in begin() and never lets it go. With QSPI_POWER_SAVE=1 every LittleFS read /
+# prog / erase / sync wakes it first (enable, ACTIVATE with a timeout -> an I/O error, never a hang; flash out
+# of deep power-down 0xAB) and puts it back after (wait for WIP clear; flash into deep power-down 0xB9;
+# DEACTIVATE; Nordic's workaround write to 0x40029054 -- 0x40029010, the other address Nordic gives, is
+# TASKS_DEACTIVATE itself; then disable). UNTESTED ON HARDWARE: if storage misbehaves, build with
+# -D QSPI_POWER_SAVE=0 and the library runs exactly as before.
+PMARK = "anomaly 122"
+POWER = [
+  ("src/CustomLFS_QSPIFlash.h", """  bool _mount_refused = false;""", """  bool _mount_refused = false;
+  // nRF52840 anomaly 122 patch (QSPI_POWER_SAVE): wake before each access, sleep after.
+  bool qspiWake();
+  void qspiSleep();
+  bool _qspi_asleep = false;"""),
+  ("src/CustomLFS_QSPIFlash.cpp", """  bool result = fs->qspiRead(addr, buffer, size);""",
+   """  bool result = fs->qspiWake() && fs->qspiRead(addr, buffer, size);
+  fs->qspiSleep();"""),
+  ("src/CustomLFS_QSPIFlash.cpp", """  bool result = fs->qspiErase(addr);""",
+   """  bool result = fs->qspiWake() && fs->qspiErase(addr);
+  fs->qspiSleep();"""),
+  ("src/CustomLFS_QSPIFlash.cpp", """  bool result = fs->qspiWrite(addr, buffer, size);""",
+   """  bool result = fs->qspiWake() && fs->qspiWrite(addr, buffer, size);
+  fs->qspiSleep();"""),
+  ("src/CustomLFS_QSPIFlash.cpp", """  return fs->qspiWaitReady(5000) ? 0 : -1;  // 5 second timeout""",
+   """  bool ok = fs->qspiWake() && fs->qspiWaitReady(5000);  // 5 second timeout
+  fs->qspiSleep();
+  return ok ? 0 : -1;"""),
+  ("src/CustomLFS_QSPIFlash.cpp", """    Serial.println("Filesystem mounted");
+  }
+  
+  return true;
+}""", """    Serial.println("Filesystem mounted");
+  }
+  qspiSleep();   // anomaly 122 patch: idle from here on until LittleFS needs it
+  return true;
+}
+
+#ifndef QSPI_POWER_SAVE
+#define QSPI_POWER_SAVE 1
+#endif
+
+// nRF52840 anomaly 122 patch: see patch_customlfs.py in the MeshCore-Solo maps fork.
+bool CustomLFS_QSPIFlash::qspiWake()
+{
+#if QSPI_POWER_SAVE
+  if (!_qspi_asleep) return true;
+  nrf_qspi_enable(NRF_QSPI);
+  NRF_QSPI->TASKS_ACTIVATE = 1;
+  if (!waitForQSPIReady()) return false;            // 5 s timeout inside: an I/O error, not a hang
+  nrf_qspi_cinstr_conf_t cfg = { .opcode = 0xAB, .length = NRF_QSPI_CINSTR_LEN_1B, .io2_level = true,
+                                 .io3_level = true, .wipwait = false, .wren = false };
+  if (nrfx_qspi_cinstr_xfer(&cfg, NULL, NULL) != NRFX_SUCCESS) return false;   // release from deep power-down
+  delayMicroseconds(50);                            // tRES1, with margin
+  _qspi_asleep = false;
+#endif
+  return true;
+}
+
+void CustomLFS_QSPIFlash::qspiSleep()
+{
+#if QSPI_POWER_SAVE
+  if (_qspi_asleep || !_qspi_initialized || _operation_pending) return;
+  qspiWaitReady(100);                               // no program / erase still running in the chip
+  nrf_qspi_cinstr_conf_t cfg = { .opcode = 0xB9, .length = NRF_QSPI_CINSTR_LEN_1B, .io2_level = true,
+                                 .io3_level = true, .wipwait = false, .wren = false };
+  nrfx_qspi_cinstr_xfer(&cfg, NULL, NULL);          // flash into deep power-down
+  NRF_QSPI->TASKS_DEACTIVATE = 1;                   // = *(volatile uint32_t *)0x40029010 = 1 (Nordic's step 1)
+  *(volatile uint32_t *)0x40029054ul = 1ul;         // Nordic's anomaly 122 workaround, step 2
+  nrf_qspi_disable(NRF_QSPI);
+  _qspi_asleep = true;
+#endif
+}"""),
+]
+
 for lib in Path(env.subst("$PROJECT_LIBDEPS_DIR"), env.subst("$PIOENV")).glob("CustomLFS*"):
     for f, old, new in ((lib / "src/CustomLFS_QSPIFlash.cpp", OLD, NEW), (lib / "src/CustomLFS_QSPIFlash.h", HDR_OLD, HDR_NEW)):
         s = f.read_text()
@@ -44,3 +118,12 @@ for lib in Path(env.subst("$PROJECT_LIBDEPS_DIR"), env.subst("$PIOENV")).glob("C
             raise SystemExit(f"patch_customlfs: {f} is not the CustomLFS 0.2.3 this patch was written for")
         f.write_text(s.replace(old, new))
         print(f"patch_customlfs: patched {f.name}")
+    for rel, old, new in POWER:
+        f = lib / rel
+        s = f.read_text()
+        if new in s:
+            continue
+        if s.count(old) != 1:
+            raise SystemExit(f"patch_customlfs: {f} does not match the anomaly 122 patch")
+        f.write_text(s.replace(old, new))
+    print("patch_customlfs: anomaly 122 power patch in place")
