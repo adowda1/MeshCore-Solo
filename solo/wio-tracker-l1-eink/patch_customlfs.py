@@ -164,6 +164,55 @@ void CustomLFS_QSPIFlash::qspiSleep()
   _qspi_asleep = true;
 #endif
 }"""),
+  # nrfx_qspi_read/write take only a word-aligned RAM buffer (and word-aligned address and length) and refuse
+  # anything else. LittleFS v1 hands a large read straight to the driver in the caller's own buffer, from
+  # wherever its cache left off -- so a file read starting at an odd offset fails. Found on hardware: map
+  # strips at odd offsets read as errors. Go through an aligned bounce buffer instead.
+  ("src/CustomLFS_QSPIFlash.cpp", """bool CustomLFS_QSPIFlash::qspiRead(uint32_t addr, void *buffer, uint32_t size)
+{
+  if (!_qspi_initialized || !buffer || size == 0) {
+    return false;
+  }
+""", """bool CustomLFS_QSPIFlash::qspiRead(uint32_t addr, void *buffer, uint32_t size)
+{
+  if (!_qspi_initialized || !buffer || size == 0) {
+    return false;
+  }
+  if (((uintptr_t)buffer & 3) || (addr & 3) || (size & 3)) {   // nrfx: word-aligned buffer, address and length
+    static uint32_t bounce[64];
+    uint8_t* out = (uint8_t*)buffer;
+    while (size) {
+      const uint32_t a0 = addr & ~3ul, skip = addr - a0;
+      const uint32_t n = size < sizeof(bounce) - skip ? size : sizeof(bounce) - skip;
+      if (!qspiRead(a0, bounce, (skip + n + 3) & ~3ul)) return false;
+      memcpy(out, (uint8_t*)bounce + skip, n);
+      out += n; addr += n; size -= n;
+    }
+    return true;
+  }
+"""),
+  ("src/CustomLFS_QSPIFlash.cpp", """bool CustomLFS_QSPIFlash::qspiWrite(uint32_t addr, const void *buffer, uint32_t size)
+{
+  if (!_qspi_initialized || !buffer || size == 0) {
+    return false;
+  }
+""", """bool CustomLFS_QSPIFlash::qspiWrite(uint32_t addr, const void *buffer, uint32_t size)
+{
+  if (!_qspi_initialized || !buffer || size == 0) {
+    return false;
+  }
+  if (((uintptr_t)buffer & 3) && !(addr & 3) && !(size & 3)) {   // nrfx: word-aligned buffer (LittleFS's
+    static uint32_t bounce[64];                                    // address and length always are)
+    const uint8_t* in = (const uint8_t*)buffer;
+    while (size) {
+      const uint32_t n = size < sizeof(bounce) ? size : sizeof(bounce);
+      memcpy(bounce, in, n);
+      if (!qspiWrite(addr, bounce, n)) return false;
+      in += n; addr += n; size -= n;
+    }
+    return true;
+  }
+"""),
 ]
 
 for lib in Path(env.subst("$PROJECT_LIBDEPS_DIR"), env.subst("$PIOENV")).glob("CustomLFS*"):

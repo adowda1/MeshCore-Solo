@@ -21,7 +21,7 @@
 #define RESP_CODE_MAP_TILES  0x7C
 
 namespace maptiles_cmd {
-  enum : uint8_t { INFO = 0, BEGIN = 1, DATA = 2, END = 3, ABORT = 4, DELETE = 5 };
+  enum : uint8_t { INFO = 0, BEGIN = 1, DATA = 2, END = 3, ABORT = 4, DELETE = 5, CHECK = 6 };
   static const uint8_t PROTO_VER = 1;
   static const int MAX_DATA = MAX_FRAME_SIZE - 6;
   static const char* PACK = "/maps/tiles.mcmt";
@@ -157,6 +157,57 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
   } else if (sub == ABORT) {
     endUpload(true);
     writeOKFrame();
+
+  } else if (sub == CHECK) {
+    // Reads every strip of the installed pack as the map screen does (reads that continue where the last one
+    // ended skip the seek) and reports the first failure: [sub] [result] [tile:2] [strip] [stage] [len:2]
+    // [pos:4] [lz4:4] [strips_ok:4]. result 0 = all good; stage 1 = read, 2 = decode, 3 = bad length.
+    if (up.active() || !fs->exists(PACK)) { writeErrFrame(ERR_CODE_NOT_FOUND); return; }
+    tilemapReleasePack();
+    File* f = new File(_store->openRead(fs, PACK));
+    struct SeqSrc : tilemap::PackSource {
+      File* f; uint32_t pos = 0; uint32_t fails = 0;
+      bool readAt(uint32_t off, uint8_t* b, uint32_t n) override {
+        if (off != pos && !f->seek(off)) { pos = 0xFFFFFFFF; return false; }
+        const int got = f->read(b, n);
+        pos = got == (int)n ? off + n : 0xFFFFFFFF;
+        return got == (int)n;
+      }
+    } src;
+    src.f = f;
+    tilemap::TilePack p;
+    uint8_t* buf = (uint8_t*)malloc(2 * tilemap::STRIP_BYTES);
+    uint8_t result = 0, s_bad = 0, stage = 0; uint16_t t_bad = 0, len_bad = 0;
+    uint32_t pos_bad = 0, ok_count = 0; int32_t lz = 0;
+    if (!f || !*f || !buf) result = 1;
+    else if (p.open(&src, f->size()) != tilemap::OpenResult::OK) result = 2;
+    else {
+      for (uint16_t t = 0; t < p.count() && !result; t++) {
+        tilemap::Entry e;
+        if (!p.at(t, e)) { result = 3; t_bad = t; break; }
+        uint32_t pos = tilemap::HEADER + (uint32_t)p.count() * tilemap::ENTRY + e.data_off;
+        for (int s = 0; s < tilemap::STRIPS && !result; s++) {
+          const uint16_t L = e.len[s];
+          const uint32_t n = L & 0x7FFF;
+          if (L == 0) continue;
+          if (n > tilemap::STRIP_BYTES || pos + n > p.size()) { result = 4; stage = 3; }
+          else if (L & 0x8000) { if (!src.readAt(pos, buf, n)) { result = 4; stage = 1; } }
+          else if (!src.readAt(pos, buf + tilemap::STRIP_BYTES, n)) { result = 4; stage = 1; }
+          else if ((lz = tilemap::lz4Decode(buf + tilemap::STRIP_BYTES, n, buf, tilemap::STRIP_BYTES)) != (int)tilemap::STRIP_BYTES) { result = 4; stage = 2; }
+          if (result) { t_bad = t; s_bad = s; len_bad = L; pos_bad = pos; }
+          else ok_count++;
+          pos += n;
+        }
+      }
+    }
+    free(buf);
+    if (f) { f->close(); delete f; }
+    out_frame[i++] = RESP_CODE_MAP_TILES; out_frame[i++] = CHECK; out_frame[i++] = result;
+    out_frame[i++] = t_bad & 0xFF; out_frame[i++] = t_bad >> 8; out_frame[i++] = s_bad; out_frame[i++] = stage;
+    out_frame[i++] = len_bad & 0xFF; out_frame[i++] = len_bad >> 8;
+    put32(&out_frame[i], pos_bad); i += 4; put32(&out_frame[i], (uint32_t)lz); i += 4;
+    put32(&out_frame[i], ok_count); i += 4;
+    _serial->writeFrame(out_frame, i);
 
   } else if (sub == DELETE) {
     endUpload(true);
