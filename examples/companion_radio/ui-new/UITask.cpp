@@ -1898,6 +1898,7 @@ void UITask::loop() {
     if (now != ext) { ext = now; _next_refresh = 0; } }
 
   if (_display != NULL && _display->isOn()) {
+    _display->setLiveFrames(!_locked && curr && curr->liveFrames());
     setCardKBBackground(true);   // keep sampling the keyboard while the frame blocks
     setSoundBackground(true);    // and keep the buzzer's time
     // Lock-screen password prompt

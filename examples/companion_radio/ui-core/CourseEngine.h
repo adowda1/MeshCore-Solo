@@ -7,14 +7,24 @@
 // the newest fix from the latest one at least MIN_MOVE_M behind it, within the
 // last RING seconds: a bike's is a couple of seconds old, a slow walk's (3 km/h,
 // under a metre a second) fifteen. Gross GPS jumps are rejected on insert.
+//
+// Live heading (the compass): the receiver's own course over ground, each RMC,
+// smoothed (HeadingFilter). Steadier and quicker than the ring's bearing, which
+// stays the fallback for a provider without one.
 
 #include "../GeoUtils.h"
+#include "HeadingFilter.h"
 
 class CourseEngine {
 public:
   void begin(SensorManager* sensors) { _sensors = sensors; }
 
   void loop() {
+    // Every pass, not on the second below: a sentence is taken as it comes.
+    LocationProvider* loc = _sensors ? _sensors->getLocationProvider() : nullptr;
+    float kmh, crs; uint32_t at;
+    if (loc && loc->getVelocity(kmh, crs, at) && at != _vel_at) { _vel_at = at; _heading.add(kmh, crs, at); }
+
     if ((int32_t)(millis() - _next_sample_ms) < 0) return;
     _next_sample_ms = millis() + 1000UL;
     int32_t lat, lon;
@@ -64,14 +74,33 @@ public:
       for (int i = _count - 2; i >= 0; i--) {   // newest first: the shortest stretch that's enough
         const Fix& f = _ring[(_head + i) % RING];
         if (geo::haversineKm(f.lat, f.lon, newest.lat, newest.lon) * 1000.0f < MIN_MOVE_M) continue;
-        if (onTheWay(f, _ring[(_head + (i + _count - 1) / 2) % RING], newest))
+        if (onTheWay(f, _ring[(_head + (i + _count - 1) / 2) % RING], newest)) {
           _deg = geo::bearingDeg(f.lat, f.lon, newest.lat, newest.lon);
+          _deg_ms = millis();
+        }
         break;
       }
     }
     if (_deg < 0) return false;
     deg_out = _deg;   // not far enough lately (standing still): the last good one held
     return true;
+  }
+
+  // The compass's heading: the receiver's smoothed course while moving, and
+  // how long since it last was (past HeadingFilter::LIVE_MS it's a held one);
+  // without one, the ring's course and how long since that last changed.
+  bool liveHeading(int& deg, uint32_t& age_ms) const {
+    if (_heading.heading(deg)) { age_ms = _heading.ageMs(millis()); return true; }
+    if (!currentCourse(deg)) return false;
+    age_ms = millis() - _deg_ms;
+    return true;
+  }
+  // Speed over ground from the receiver (km/h), false without a recent one.
+  bool groundSpeed(float& kmh) const { return _heading.speed(kmh, millis()); }
+  // Satellites the receiver reports using, -1 without a GPS.
+  int satellites() const {
+    LocationProvider* loc = _sensors ? _sensors->getLocationProvider() : nullptr;
+    return loc ? (int)loc->satellitesCount() : -1;
   }
 
 private:
@@ -122,5 +151,8 @@ private:
   Fix      _ring[RING];
   uint8_t  _head = 0, _count = 0;
   mutable int _deg = -1;         // last good heading (cached by currentCourse), -1 = none yet
+  mutable uint32_t _deg_ms = 0;  // when _deg was last worked out
+  HeadingFilter _heading;
+  uint32_t _vel_at = 0;          // the receiver sentence _heading last took
   uint32_t _next_sample_ms = 0;
 };

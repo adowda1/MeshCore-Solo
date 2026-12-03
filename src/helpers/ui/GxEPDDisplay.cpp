@@ -105,9 +105,17 @@ void GxEPDDisplay::setDisplayRotation(uint8_t rot) {
 void GxEPDDisplay::endFrame() {
   if (frameChanged()) {
     bool partial = true;
-    if (_full_refresh_interval > 0 && ++_partial_count >= _full_refresh_interval) {
+    if (_full_refresh_interval > 0 && _partial_count < 255) _partial_count++;
+    // A screen with live frames (the compass: one a second while walking)
+    // would flash a ~3 s full refresh every ten seconds: for it the ghosts
+    // are cleared every few minutes instead -- the count stays due, so the
+    // first frame after that, or the first on another screen, is the full one.
+    static const unsigned long LIVE_FULL_MS = 300000;
+    if (_full_refresh_interval > 0 && _partial_count >= _full_refresh_interval
+        && (!_live || millis() - _full_at >= LIVE_FULL_MS)) {
       partial = false;
       _partial_count = 0;
+      _full_at = millis();
     }
     // Drive every pixel, not just the ones that changed since the last frame.
     // A partial update is differential — it drives only what differs from the

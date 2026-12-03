@@ -53,6 +53,7 @@ public:
   long getAltitude() override  { return on ? alt_mm : real->getAltitude(); }
   long satellitesCount() override { return on ? 9 : real->satellitesCount(); }
   long getHDOP() override      { return on ? 9 : real->getHDOP(); }
+  bool getVelocity(float& k, float& c, uint32_t& t) override { return !on && real->getVelocity(k, c, t); }
   bool isValid() override      { return on || real->isValid(); }
   long getTimestamp() override { return real->getTimestamp(); }
   void syncTime() override     { real->syncTime(); }

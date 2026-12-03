@@ -64,6 +64,10 @@ public:
   virtual int render(DisplayDriver& display) =0;   // return value is number of millis until next render
   virtual bool handleInput(char c) { return false; }
   virtual void poll() { }
+  // A screen that redraws as things move, once a second (the compass): on
+  // e-ink its partial refreshes aren't broken up by a full one every few
+  // frames (DisplayDriver::setLiveFrames()).
+  virtual bool liveFrames() const { return false; }
   // Called by UITask::setCurrScreen() each time this screen becomes current —
   // the place to reset per-visit state (selection, dirty flag, sub-views).
   // Default no-op for screens that keep state across visits. Because it's

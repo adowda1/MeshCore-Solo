@@ -82,6 +82,7 @@ class MicroNMEALocationProvider : public LocationProvider {
     bool _uart_seen = false;
     bool _nmea_seen = false;
     bool _fix_seen = false;
+    uint32_t _rmc_ms = 0;   // last RMC with a fix, 0 = none yet
 
     static uint32_t ageMs(unsigned long timestamp) {
         return (uint32_t)(millis() - timestamp);
@@ -191,6 +192,14 @@ public :
     GpsSky& sky() { return _sky; }
 #endif
     long getHDOP() override { return nmea.getHDOP(); }
+    bool getVelocity(float& kmh, float& course_deg, uint32_t& at_ms) override {
+        const long spd = nmea.getSpeed(), crs = nmea.getCourse();   // thousandths of a knot / degree
+        if (!_rmc_ms || spd == LONG_MIN || crs == LONG_MIN) return false;
+        kmh = spd * (1.852f / 1000.0f);
+        course_deg = crs / 1000.0f;
+        at_ms = _rmc_ms;
+        return true;
+    }
     bool isValid() override { return nmea.isValid(); }
 
     long getTimestamp() override { 
@@ -271,6 +280,7 @@ public:
                         (strcmp(message_id, "GGA") == 0 || strcmp(message_id, "RMC") == 0)) {
                         _last_fix_ms = millis();
                         _fix_seen = true;
+                        if (message_id[0] == 'R') _rmc_ms = millis() | 1;   // a fresh speed + course (getVelocity)
                     }
                 } else {
                     _nmea_checksum_bad++;

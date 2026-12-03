@@ -27,6 +27,9 @@ namespace maptiles_cmd {
   static const char* PACK = "/maps/tiles.mcmt";
   static const char* TEMP = "/maps/tiles.tmp";
   static const uint32_t SPARE_KB = 64;     // left free for contact saves and message history after the pack
+  // The pack may not take the room 500 saved messages and the contacts need later, even when an upload
+  // happens while Keep messages is off: 412 LittleFS blocks (storage audit in the maps tools repo).
+  static const uint32_t MAX_PACK = 1684288;
 
   static const uint32_t STALL_MS = 30000;  // no DATA for this long: the upload is dropped (cable pulled)
 
@@ -109,7 +112,7 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
     tilemapReleasePack();
     if (fs->exists(PACK)) fs->remove(PACK);
     const uint32_t size = get32(&frame[2]);
-    if (size < tilemap::HEADER || ((size + 1023) / 1024) + SPARE_KB > freeKb()) {
+    if (size < tilemap::HEADER || size > MAX_PACK || ((size + 1023) / 1024) + SPARE_KB > freeKb()) {
       writeErrFrame(ERR_CODE_TABLE_FULL); return;
     }
     if (!fs->exists("/maps")) fs->mkdir("/maps");

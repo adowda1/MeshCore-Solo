@@ -25,6 +25,11 @@ public:
     // -1 means this provider doesn't expose it; callers fall back to
     // satellitesCount() in that case.
     virtual long getHDOP() { return -1; }
+    // Speed (km/h) and course (degrees) over ground as the receiver itself
+    // works them out (NMEA RMC: from the Doppler shift, steadier and quicker
+    // than a bearing between fixes), and the millis() of that sentence. False
+    // when this provider has none.
+    virtual bool getVelocity(float& kmh, float& course_deg, uint32_t& at_ms) { return false; }
     virtual bool isValid() = 0;
     virtual long getTimestamp() = 0;
     // Default no-op body: a subclass that doesn't override it (variants/sim's
