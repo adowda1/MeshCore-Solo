@@ -9,11 +9,14 @@
 // sub-command echoed, or RESP_CODE_OK / RESP_CODE_ERR.
 //
 //   0 INFO                    -> [sub] [ver] [have] [size:4] [crc:4] [tiles:2] [free_kb:4] [max_data]
+//                                (ver 2: this firmware also reads MCMT v2 packs; uploaders refuse a v2 pack
+//                                 below that, because BEGIN deletes the installed map)
 //   1 BEGIN [size:4] [crc:4]  -> [sub] [free_kb:4]     (deletes the old pack; ERR TABLE_FULL if no room)
 //   2 DATA  [offset:4] bytes  -> OK                     (offset == bytes written so far, else the upload ends)
 //   3 END                     -> [sub] [result]         (0 = verified and installed; else ERR FILE_IO)
 //   4 ABORT                   -> OK
 //   5 DELETE                  -> OK
+//   6 CHECK                   -> decodes every strip of the installed pack (see below)
 
 #if FEAT_TILE_MAP
 #include "ui-core/TileMap.h"
@@ -22,7 +25,7 @@
 
 namespace maptiles_cmd {
   enum : uint8_t { INFO = 0, BEGIN = 1, DATA = 2, END = 3, ABORT = 4, DELETE = 5, CHECK = 6 };
-  static const uint8_t PROTO_VER = 1;
+  static const uint8_t PROTO_VER = 2;
   static const int MAX_DATA = MAX_FRAME_SIZE - 6;
   static const char* PACK = "/maps/tiles.mcmt";
   static const char* TEMP = "/maps/tiles.tmp";
@@ -164,7 +167,8 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
   } else if (sub == CHECK) {
     // Reads every strip of the installed pack as the map screen does (reads that continue where the last one
     // ended skip the seek) and reports the first failure: [sub] [result] [tile:2] [strip] [stage] [len:2]
-    // [pos:4] [lz4:4] [strips_ok:4]. result 0 = all good; stage 1 = read, 2 = decode, 3 = bad length.
+    // [pos:4] [decoder:4] [strips_ok:4] [ms:4] [pack version]. result 0 = all good; stage 1 = read,
+    // 2 = decode, 3 = bad length. ms: time for the whole pass (reads + decodes).
     if (up.active() || !fs->exists(PACK)) { writeErrFrame(ERR_CODE_NOT_FOUND); return; }
     tilemapReleasePack();
     File* f = new File(_store->openRead(fs, PACK));
@@ -180,15 +184,18 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
     src.f = f;
     tilemap::TilePack p;
     uint8_t* buf = (uint8_t*)malloc(2 * tilemap::STRIP_BYTES);
+    tilemap::CmWork* cw = nullptr;
     uint8_t result = 0, s_bad = 0, stage = 0; uint16_t t_bad = 0, len_bad = 0;
     uint32_t pos_bad = 0, ok_count = 0; int32_t lz = 0;
+    const uint32_t t0 = millis();
     if (!f || !*f || !buf) result = 1;
     else if (p.open(&src, f->size()) != tilemap::OpenResult::OK) result = 2;
+    else if (p.version() == 2 && (!(cw = (tilemap::CmWork*)malloc(sizeof(tilemap::CmWork))) || !p.loadModel(*cw))) result = 1;
     else {
       for (uint16_t t = 0; t < p.count() && !result; t++) {
         tilemap::Entry e;
         if (!p.at(t, e)) { result = 3; t_bad = t; break; }
-        uint32_t pos = tilemap::HEADER + (uint32_t)p.count() * tilemap::ENTRY + e.data_off;
+        uint32_t pos = p.dataOffset() + e.data_off;
         for (int s = 0; s < tilemap::STRIPS && !result; s++) {
           const uint16_t L = e.len[s];
           const uint32_t n = L & 0x7FFF;
@@ -196,20 +203,22 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
           if (n > tilemap::STRIP_BYTES || pos + n > p.size()) { result = 4; stage = 3; }
           else if (L & 0x8000) { if (!src.readAt(pos, buf, n)) { result = 4; stage = 1; } }
           else if (!src.readAt(pos, buf + tilemap::STRIP_BYTES, n)) { result = 4; stage = 1; }
-          else if ((lz = tilemap::lz4Decode(buf + tilemap::STRIP_BYTES, n, buf, tilemap::STRIP_BYTES)) != (int)tilemap::STRIP_BYTES) { result = 4; stage = 2; }
+          else if ((lz = tilemap::decodeStrip(p.version(), buf + tilemap::STRIP_BYTES, n, buf, cw)) != (int)tilemap::STRIP_BYTES) { result = 4; stage = 2; }
           if (result) { t_bad = t; s_bad = s; len_bad = L; pos_bad = pos; }
           else ok_count++;
           pos += n;
         }
       }
     }
-    free(buf);
+    const uint32_t ms = millis() - t0;
+    free(buf); free(cw);
     if (f) { f->close(); delete f; }
     out_frame[i++] = RESP_CODE_MAP_TILES; out_frame[i++] = CHECK; out_frame[i++] = result;
     out_frame[i++] = t_bad & 0xFF; out_frame[i++] = t_bad >> 8; out_frame[i++] = s_bad; out_frame[i++] = stage;
     out_frame[i++] = len_bad & 0xFF; out_frame[i++] = len_bad >> 8;
     put32(&out_frame[i], pos_bad); i += 4; put32(&out_frame[i], (uint32_t)lz); i += 4;
     put32(&out_frame[i], ok_count); i += 4;
+    put32(&out_frame[i], ms); i += 4; out_frame[i++] = (uint8_t)p.version();
     _serial->writeFrame(out_frame, i);
 
   } else if (sub == DELETE) {
