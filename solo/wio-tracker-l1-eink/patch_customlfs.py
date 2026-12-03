@@ -48,7 +48,19 @@ POWER = [
   // nRF52840 anomaly 122 patch (QSPI_POWER_SAVE): wake before each access, sleep after.
   bool qspiWake();
   void qspiSleep();
+  void qspiPinWake();
   bool _qspi_asleep = false;"""),
+  # A chip in deep power-down doesn't drive its data line, so the status byte the QSPI peripheral reads on
+  # ACTIVATE is noise -- often "busy" -- and waitForQSPIReady() then times out before anything can send it 0xAB.
+  # Found on hardware: with USB power the chip stays asleep across resets and re-flashes, so every boot failed
+  # until power was pulled. Release it on the bare pins first, while the peripheral is still off.
+  ("src/CustomLFS_QSPIFlash.cpp", """  // Initialize QSPI with event handler
+  nrfx_err_t err = nrfx_qspi_init(&_qspi_config, qspi_event_handler, this);""",
+   """  // Out of deep power-down on the bare pins, before the peripheral asks the chip for its status (anomaly 122 patch)
+  qspiPinWake();
+
+  // Initialize QSPI with event handler
+  nrfx_err_t err = nrfx_qspi_init(&_qspi_config, qspi_event_handler, this);"""),
   # A reset (reboot, UF2 flash, watchdog) leaves the chip in deep power-down, where it answers the JEDEC ID
   # with FF FF FF: release it before detectChip(), whatever state it was left in.
   ("src/CustomLFS_QSPIFlash.cpp", """  // Detect flash chip
@@ -87,11 +99,40 @@ POWER = [
 #define QSPI_POWER_SAVE 1
 #endif
 
+// Release from deep power-down (0xAB) by hand, SPI mode 0, with the QSPI peripheral disabled (its pins are
+// plain GPIO then). CS, SCK, WP# (IO2) and HOLD# (IO3) are left driven idle -- CS high -- so the bus doesn't
+// float while the peripheral is off; the peripheral takes the pins back when it is enabled.
+void CustomLFS_QSPIFlash::qspiPinWake()
+{
+  const uint32_t cs = _qspi_config.pins.csn_pin, sck = _qspi_config.pins.sck_pin, io0 = _qspi_config.pins.io0_pin,
+                 io2 = _qspi_config.pins.io2_pin, io3 = _qspi_config.pins.io3_pin;
+  nrf_gpio_pin_set(cs);    nrf_gpio_cfg_output(cs);
+  nrf_gpio_pin_clear(sck); nrf_gpio_cfg_output(sck);
+  nrf_gpio_pin_set(io2);   nrf_gpio_cfg_output(io2);
+  nrf_gpio_pin_set(io3);   nrf_gpio_cfg_output(io3);
+  nrf_gpio_pin_clear(io0); nrf_gpio_cfg_output(io0);
+  delayMicroseconds(1);
+  nrf_gpio_pin_clear(cs);
+  delayMicroseconds(1);
+  for (int b = 7; b >= 0; b--) {
+    nrf_gpio_pin_write(io0, (0xAB >> b) & 1);
+    delayMicroseconds(1);
+    nrf_gpio_pin_set(sck);
+    delayMicroseconds(1);
+    nrf_gpio_pin_clear(sck);
+  }
+  delayMicroseconds(1);
+  nrf_gpio_pin_set(cs);
+  nrf_gpio_cfg_default(io0);
+  delayMicroseconds(50);                            // tRES1, with margin
+}
+
 // nRF52840 anomaly 122 patch: see patch_customlfs.py in the MeshCore-Solo maps fork.
 bool CustomLFS_QSPIFlash::qspiWake()
 {
 #if QSPI_POWER_SAVE
   if (!_qspi_asleep) return true;
+  qspiPinWake();                                    // awake before ACTIVATE reads its status (see begin())
   nrf_qspi_enable(NRF_QSPI);
   NRF_QSPI->TASKS_ACTIVATE = 1;
   // Ready in microseconds; waitForQSPIReady() polls in whole milliseconds, too slow for every access.
