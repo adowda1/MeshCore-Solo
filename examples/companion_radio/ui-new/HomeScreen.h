@@ -717,6 +717,24 @@ public:
   // cousin of TrailScreen's map (no grid/labels, no break markers) so the home
   // carousel stays light. Returns false (and draws nothing) when there's
   // nothing to show.
+  // The offline tile map behind the mini-map (the pack Tools > Map uses, opened for this frame only).
+  // mapBegin: the zoom to draw at (zfit, or the deepest the pack has) or -1; mapDraw draws and closes it.
+  int mapBegin(int zfit, int32_t lat, int32_t lon) {
+#if FEAT_TILE_MAP
+    return s_tilemap_screen->previewBegin(zfit, lat, lon);
+#else
+    (void)zfit; (void)lat; (void)lon;
+    return -1;
+#endif
+  }
+  void mapDraw(DisplayDriver& d, int x, int y, int w, int h, int32_t lat, int32_t lon, int z) {
+#if FEAT_TILE_MAP
+    s_tilemap_screen->previewDraw(d, x, y, w, h, lat, lon, z);
+#else
+    (void)d; (void)x; (void)y; (void)w; (void)h; (void)lat; (void)lon; (void)z;
+#endif
+  }
+
   bool drawMapPreview(DisplayDriver& display, int ax, int ay, int aw, int ah) {
     if (aw < 8 || ah < 8) return false;
     bool init = false;
@@ -745,16 +763,24 @@ public:
 #endif
     if (!init) return false;
 
-    // North marker — top-right, the same mini-icon as the full Trail map.
-    display.setColor(UIColor::primary_txt);
-    {
+    int tz = -1;   // zoom of the offline tile map behind the box (-1: none)
+    const int32_t clat = (mnla + mxla) / 2, clon = (mnlo + mxlo) / 2;
+    // Tiles first, then the North marker -- top-right, the same mini-icon as the full Trail map -- on a
+    // white patch when there are tiles.
+    auto backdrop = [&]() {
+      if (tz >= 0) mapDraw(display, ax, ay, aw, ah, clat, clon, tz);
       const int ns = miniIconScale(display);
+      display.setColor(UIColor::window_bkg);
+      if (tz >= 0) display.fillRect(ax + aw - ICON_MAP_NORTH.w * ns - 2, ay, ICON_MAP_NORTH.w * ns + 2, ICON_MAP_NORTH.h * ns + 2);
+      display.setColor(UIColor::primary_txt);
       miniIconDrawTop(display, ax + aw - ICON_MAP_NORTH.w * ns - 1, ay + 1, ICON_MAP_NORTH);
-    }
+    };
 
     int cx = ax + aw / 2, cy = ay + ah / 2;
     // Degenerate: one coincident point — just centre the markers.
     if (mnla == mxla && mnlo == mxlo) {
+      tz = mapBegin(14, clat, clon);
+      backdrop();
       for (int i = 0; i < LiveTrackStore::CAPACITY; i++)
         if (lt.isActive(i, now)) { miniIconDrawCentered(display, cx, cy, ICON_MAP_CONTACT); break; }
       if (have_gps || !tr.empty()) miniIconDrawCentered(display, cx, cy, ICON_MAP_CURRENT);
@@ -770,6 +796,13 @@ public:
     float slat = (float)(ah - 2 * m) / (lat_span > 0 ? lat_span : 1.0f);
     float slon = (float)(aw - 2 * m) / (lon_span > 0 ? lon_span : 1.0f);
     float scale = (slat < slon) ? slat : slon;
+    // Tiles come at whole zooms: shrink the box's scale to the one of the zoom that fits (at most 2x less).
+    const float zf = floorf(log2f(lon_scale * scale * 360e6f / 256.0f));
+    if (zf >= 0) {
+      tz = mapBegin((int)zf, clat, clon);
+      if (tz >= 0) scale = (float)(256L << tz) / 360e6f / lon_scale;
+    }
+    backdrop();
     int off_x = ax + (aw - (int)(lon_span * scale)) / 2;
     int off_y = ay + (ah - (int)(lat_span * scale)) / 2;
     auto project = [&](int32_t la, int32_t lo, int& px, int& py) {
@@ -817,6 +850,11 @@ public:
         if (barpx < 5)        barpx = 5;
         if (barpx > aw / 4)   barpx = aw / 4;
         int bx = ax + 1, mid = ty + display.getLineHeight() / 2;
+        if (tz >= 0) {   // legible over tiles
+          display.setColor(UIColor::window_bkg);
+          display.fillRect(bx - 1, ty, barpx + 5 + display.getTextWidth(L[sel]), display.getLineHeight());
+          display.setColor(UIColor::primary_txt);
+        }
         display.fillRect(bx, mid, barpx, display.sepH());   // single tick, on the text baseline
         display.setCursor(bx + barpx + 2, ty);
         display.print(L[sel]);

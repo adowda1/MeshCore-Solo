@@ -151,6 +151,39 @@ public:
     return _follow && gps ? 5000 : 60000;
   }
 
+  // Home > Map page backdrop. previewBegin opens the pack for one frame and returns the zoom to draw at --
+  // zfit, at most the pack's deepest -- or -1 (no pack, upload running, no heap, or no tile there). After a
+  // zoom, previewDraw draws the w x h box at x, y centred on lat/lon and closes the pack again.
+  int previewBegin(int zfit, int32_t lat, int32_t lon) {
+    if (the_mesh.mapUploadActive()) return -1;
+    void* probe = malloc(6144);   // the frame's buffers and the file, or leave the box blank
+    if (!probe) return -1;
+    free(probe);
+    openPack();
+    if (_pack.ok()) {
+      const int z = zfit < _pack.maxZoom() ? zfit : _pack.maxZoom();
+      int32_t x, y;
+      tilemap::Entry e;
+      toWorld(lat, lon, z, x, y);
+      if (z >= _pack.minZoom() && tilemap::sourceFor(_pack, z, x >> 8, y >> 8, e)) return z;
+    }
+    closePack();
+    return -1;
+  }
+
+  void previewDraw(DisplayDriver& d, int x, int y, int w, int h, int32_t lat, int32_t lon, int z) {
+    tilemap::View v;
+    v.z = z;
+    toWorld(lat, lon, z, v.cx, v.cy);
+    uint8_t* buf = (uint8_t*)malloc(2 * tilemap::STRIP_BYTES);
+    if (buf) {
+      d.setColor(UIColor::primary_txt);
+      tilemap::render(_pack, v, w, h, buf, buf + tilemap::STRIP_BYTES, [&](int px, int py) { d.fillRect(x + px, y + py, 1, 1); });
+      free(buf);
+    }
+    closePack();
+  }
+
 private:
   // LittleFS file as the pack's byte source.
   // A seek costs LittleFS v1 a walk of the file's block list, so a read that continues where the last one
