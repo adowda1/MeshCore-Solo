@@ -445,7 +445,7 @@ private:
     miniIconDrawCentered(d, cx, cy, ic);
   }
 
-  // The trail, beaded (breaks where it was paused), to where it really ends now (the simplifier's pending
+  // The trail, solid 3 px on a halo as on the Trail map and Home's mini map (breaks where it was paused), to where it really ends now (the simplifier's pending
   // point, as gfx::drawTrail).
   void drawTrail(DisplayDriver& d) {
     TrailStore& tr = _task->trail();
@@ -458,7 +458,7 @@ private:
       if (pend.lon_1e6 < w) w = pend.lon_1e6;  if (pend.lon_1e6 > e) e = pend.lon_1e6;
     }
     if (!boxInView(s, w, n, e)) return;
-    Pen pen(d, _w, _h, 3, 0x11);   // 3 px beads, 1 px apart
+    Pen pen(d, _w, _h, 3, 0xFF);   // 3 px solid, as the other maps
     for (int i = 0; i < tr.count(); i++) {
       const TrailPoint& p = tr.at(i);
       int32_t x, y; project(p.lat_1e6, p.lon_1e6, x, y);

@@ -91,9 +91,50 @@ static inline void drawCircleClipped(DisplayDriver& d, int cx, int cy, int r, in
 // break. `project(lat, lon, x, y)` fills the screen coords for one point;
 // `on_break(x_prev_end, y_prev_end, x_new_start, y_new_start)` runs at each
 // break instead of drawLine() — pass a no-op lambda for a silent gap.
+// A line t px thick (a t x t square a Bresenham step), in the current colour.
+static inline void drawThickLine(DisplayDriver& d, int x0, int y0, int x1, int y1, int t) {
+  int dx =  abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+  int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+  int err = dx + dy;
+  for (;;) {
+    d.fillRect(x0 - t / 2, y0 - t / 2, t, t);
+    if (x0 == x1 && y0 == y1) break;
+    int e2 = err * 2;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+
+// `bold` (the Trail map over tiles): the walked line 3 px (6 on a doubled panel) on a white halo, two passes
+// so a later halo never cuts an earlier stretch of the line.
 template <typename Project, typename OnBreak>
-static void drawTrail(DisplayDriver& d, TrailStore& tr, Project project, OnBreak on_break) {
+static void drawTrail(DisplayDriver& d, TrailStore& tr, Project project, OnBreak on_break, bool bold = false) {
   if (tr.count() == 0) return;
+  if (bold) {
+    const int t = 3 * d.sepH();
+    for (int pass = 0; pass < 2; pass++) {
+      d.setColor(pass ? UIColor::primary_txt : UIColor::window_bkg);
+      const int w = pass ? t : t + 2 * d.sepH();
+      int x0, y0; project(tr.at(0).lat_1e6, tr.at(0).lon_1e6, x0, y0);
+      for (int i = 1; i < tr.count(); i++) {
+        const TrailPoint& pt = tr.at(i);
+        int x1, y1; project(pt.lat_1e6, pt.lon_1e6, x1, y1);
+        if (!(pt.flags & TRAIL_FLAG_SEG_START)) drawThickLine(d, x0, y0, x1, y1, w);
+        x0 = x1; y0 = y1;
+      }
+      TrailPoint pend;
+      if (tr.pendingPoint(pend)) { int x1, y1; project(pend.lat_1e6, pend.lon_1e6, x1, y1); drawThickLine(d, x0, y0, x1, y1, w); }
+    }
+    // The breaks (paused stretches) as usual, over the line.
+    int x0, y0; project(tr.at(0).lat_1e6, tr.at(0).lon_1e6, x0, y0);
+    for (int i = 1; i < tr.count(); i++) {
+      const TrailPoint& pt = tr.at(i);
+      int x1, y1; project(pt.lat_1e6, pt.lon_1e6, x1, y1);
+      if (pt.flags & TRAIL_FLAG_SEG_START) on_break(x0, y0, x1, y1);
+      x0 = x1; y0 = y1;
+    }
+    return;
+  }
   int x0, y0; project(tr.at(0).lat_1e6, tr.at(0).lon_1e6, x0, y0);
   for (int i = 1; i < tr.count(); i++) {
     const TrailPoint& pt = tr.at(i);

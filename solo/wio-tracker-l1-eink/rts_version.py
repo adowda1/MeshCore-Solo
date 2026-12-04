@@ -4,7 +4,7 @@
 Import("env")
 import os, subprocess
 
-VERSION = "v1.2"
+VERSION = "v1.2.1"
 
 if "FIRMWARE_VERSION" not in os.environ.get("PLATFORMIO_BUILD_FLAGS", ""):
     root = env.subst("$PROJECT_DIR")

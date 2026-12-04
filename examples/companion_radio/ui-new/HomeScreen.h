@@ -830,7 +830,7 @@ public:
     int ex, ey;   // dashed under the trail; its end marked
     if (have_route && gfx::drawRoute(display, guide, project, ex, ey)) miniIconDrawCentered(display, ex, ey, ICON_MAP_TARGET);
 #endif
-    gfx::drawTrail(display, tr, project, [](int, int, int, int) {});
+    gfx::drawTrail(display, tr, project, [](int, int, int, int) {}, tz >= 0);   // over tiles: bold on a halo, as the other maps
     for (int i = 0; i < LiveTrackStore::CAPACITY; i++) {
       if (!lt.isActive(i, now)) continue;
       int px, py; project(lt.slotAt(i).lat_1e6, lt.slotAt(i).lon_1e6, px, py);

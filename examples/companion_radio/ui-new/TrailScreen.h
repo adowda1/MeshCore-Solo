@@ -991,7 +991,8 @@ private:
       miniIconDrawCentered(display, x0, y0, ICON_MAP_DOT);
       gfx::drawTrail(display, *_store,
         [&](int32_t la, int32_t lo, int& x, int& y) { proj.project(la, lo, x, y); },
-        [&](int xa, int ya, int xb, int yb) { drawFilledDot(display, xa, ya); drawOpenDot(display, xb, yb); });
+        [&](int xa, int ya, int xb, int yb) { drawFilledDot(display, xa, ya); drawOpenDot(display, xb, yb); },
+        proj.tiles);   // over tiles: bold on a halo, so it isn't lost among the roads
       int sx, sy;
       proj.project(_store->first().lat_1e6, _store->first().lon_1e6, sx, sy);
       drawStartMarker(display, sx, sy);

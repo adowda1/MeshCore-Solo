@@ -13,6 +13,16 @@ version.
 
 Every device runs the same firmware; only the map pack differs.
 
+## v1.2.1 (2026-12-04)
+
+### Maps: the trail you walked stands out
+- On all three maps (Home mini map, Tools > Map, Trail map) the trail is a solid 3 px line on a white halo, so it
+  isn't lost among the roads.
+  - Home mini map and Trail map: bold only when tiles are under it; without tiles it is the thin line as before.
+  - Tools > Map: solid instead of beaded.
+- Pauses in tracking still show as gaps (the Trail map marks them, as before).
+- Battery: no change. No extra GPS wakes or redraws; drawing the line twice costs little next to the tile reads.
+
 ## v1.2 (2026-12-04)
 
 ### Trail map
