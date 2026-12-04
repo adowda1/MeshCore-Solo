@@ -316,6 +316,11 @@ void UITask::gotoNotes()           { setCurrScreen(notes_screen); }
 #if FEAT_TILE_MAP
 // Called by the tile loader (MyMeshMapTiles.h) before it deletes the pack file.
 void tilemapReleasePack() { if (s_tilemap_screen) s_tilemap_screen->onHide(); }
+// Trail's map view backdrop (TrailScreen.h): the same one-frame preview as the Home mini map.
+int trailMapBegin(int zfit, int32_t lat, int32_t lon) { return s_tilemap_screen ? s_tilemap_screen->previewBegin(zfit, lat, lon) : -1; }
+void trailMapDraw(DisplayDriver& d, int x, int y, int w, int h, int32_t lat, int32_t lon, int z) {
+  if (s_tilemap_screen) s_tilemap_screen->previewDraw(d, x, y, w, h, lat, lon, z);
+}
 #endif
 void UITask::gotoGpioScreen() {
 #if defined(PIN_GPIO1)
@@ -2553,11 +2558,16 @@ void UITask::applyRotation() {
 
 void UITask::applyFullRefreshInterval() {
   if (_display != NULL && _node_prefs != NULL) {
-    static const uint8_t OPTS[] = { 0, 5, 10, 20, 30 };
-    static const int OPTS_COUNT = 5;
+    // Settings > Display > Full rfsh: after N screen updates (partial refreshes; 0 = never), or by time -- at
+    // most one full refresh every S seconds. Indexes 0..4 are the original count options, so saved prefs keep
+    // their meaning.
+    static const uint8_t  COUNT[] = { 0, 5, 10, 20, 30,  0,  0,   0,   0,   0 };
+    static const uint16_t SECS[]  = { 0, 0,  0,  0,  0, 45, 60, 100, 120, 320 };
+    static const int OPTS_COUNT = sizeof(COUNT) / sizeof(COUNT[0]);
     uint8_t idx = _node_prefs->eink_full_refresh_every;
     if (idx >= OPTS_COUNT) idx = 0;
-    _display->setFullRefreshInterval(OPTS[idx]);
+    _display->setFullRefreshInterval(COUNT[idx]);
+    _display->setFullRefreshSeconds(SECS[idx]);
     _display->setPanelSleep(_node_prefs->eink_panel_sleep != 0);
   }
 }

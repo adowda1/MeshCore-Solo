@@ -111,8 +111,11 @@ void GxEPDDisplay::endFrame() {
     // are cleared every few minutes instead -- the count stays due, so the
     // first frame after that, or the first on another screen, is the full one.
     static const unsigned long LIVE_FULL_MS = 300000;
-    if (_full_refresh_interval > 0 && _partial_count >= _full_refresh_interval
-        && (!_live || millis() - _full_at >= LIVE_FULL_MS)) {
+    // Due by count (every N partials), or by time (Settings > Display > Full rfsh 45s..320s: the first
+    // changed frame once that long has passed since the last full one).
+    const bool due = _full_refresh_secs > 0 ? millis() - _full_at >= _full_refresh_secs * 1000UL
+                                            : _full_refresh_interval > 0 && _partial_count >= _full_refresh_interval;
+    if (due && (!_live || millis() - _full_at >= LIVE_FULL_MS)) {
       partial = false;
       _partial_count = 0;
       _full_at = millis();

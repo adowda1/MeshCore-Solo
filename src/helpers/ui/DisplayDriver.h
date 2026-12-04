@@ -549,6 +549,7 @@ public:
   virtual void setBrightness(uint8_t level) { }  // level 0-4 (min to max), no-op default
   virtual void setDisplayRotation(uint8_t rot) { }  // 0-3, no-op for fixed-orientation displays
   virtual void setFullRefreshInterval(uint8_t n) { }  // e-ink: do full refresh every n partial refreshes (0=never)
+  virtual void setFullRefreshSeconds(uint16_t s) { }  // e-ink: or at most one full refresh every s seconds (0=by count)
   virtual void setLiveFrames(bool on) { }   // e-ink: a screen that redraws every second -- full refreshes by time, not count
   virtual void setPanelSleep(bool on) { }   // e-ink: the panel sleeps a second after its last refresh
   virtual void idle() { }   // every UI loop pass, between frames: e-ink puts its panel to sleep

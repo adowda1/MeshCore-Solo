@@ -201,7 +201,7 @@ struct NodePrefsFields {
   int8_t tz_offset_hours;       // timezone offset from UTC, -12..+14 (default 0)
   uint8_t  display_rotation;    // 0-3; only used on e-ink displays
   uint8_t  joystick_rotation;   // 0-3 steps CW; independent of display_rotation
-  uint8_t  eink_full_refresh_every; // index into {0,5,10,20,30}: full refresh every N partials (0=off)
+  uint8_t  eink_full_refresh_every; // index: {0,5,10,20,30} full refresh every N partials (0=off), then 45/60/100/120/320 s
   uint8_t  eink_panel_sleep;     // 1: the e-ink panel sleeps a second after its last refresh (no voltage held);
                                  // 0 (default): held on, for panels whose picture greys without it
   // Text and icon size (ui-new, big e-ink panels): Settings > Display, only on

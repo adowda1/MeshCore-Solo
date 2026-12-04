@@ -106,8 +106,8 @@ class SettingsScreen : public UIScreen {
   int     _num_sections = 0;
 
 #if FEAT_FULL_REFRESH_SETTING
-  static const char* EINK_FULL_REFRESH_LABELS[5];
-  static const int   EINK_FULL_REFRESH_COUNT = 5;
+  static const char* EINK_FULL_REFRESH_LABELS[10];   // = UITask::applyFullRefreshInterval()'s options
+  static const int   EINK_FULL_REFRESH_COUNT = 10;
 #endif
 
   // The companion's own radio fields, as the shared preset picker's target
@@ -1363,5 +1363,5 @@ public:
 };
 
 #if FEAT_FULL_REFRESH_SETTING
-const char* SettingsScreen::EINK_FULL_REFRESH_LABELS[5] = { "Off", "5", "10", "20", "30" };
+const char* SettingsScreen::EINK_FULL_REFRESH_LABELS[10] = { "Off", "5 updates", "10 updates", "20 updates", "30 updates", "45s", "60s", "100s", "120s", "320s" };
 #endif

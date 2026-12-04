@@ -78,6 +78,7 @@ class GxEPDDisplay : private GxEPDPanel, public EinkGfxDisplay {
   bool _isOn = false;
   uint8_t _full_refresh_interval = 0;
   uint8_t _partial_count = 0;
+  uint16_t _full_refresh_secs = 0;  // setFullRefreshSeconds(): by time instead of count (0 = by count)
   bool _live = false;               // setLiveFrames(): the full refresh no more than every LIVE_FULL_MS
   unsigned long _full_at = 0;       // last full refresh
   bool _panel_sleep = false;        // Settings > Display > Panel sleep
@@ -118,6 +119,7 @@ public:
   void clear() override;
   void setDisplayRotation(uint8_t rot) override;
   void setFullRefreshInterval(uint8_t n) override { _full_refresh_interval = n; _partial_count = 0; }
+  void setFullRefreshSeconds(uint16_t s) override { _full_refresh_secs = s; }
   void setPanelSleep(bool on) override { _panel_sleep = on; }
   void setLiveFrames(bool on) override { _live = on; }
   void endFrame() override;

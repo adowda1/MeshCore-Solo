@@ -49,6 +49,15 @@ struct BoundedSerialPrint {
   }
 };
 
+#if FEAT_TILE_MAP
+// The offline tile map behind Trail's map view (UITask.cpp, after TileMapScreen: the Home mini map's backdrop).
+// trailMapBegin: the zoom to draw at (zfit, at most the pack's deepest) or -1; trailMapDraw draws and closes it.
+int  trailMapBegin(int zfit, int32_t lat, int32_t lon);
+void trailMapDraw(DisplayDriver& d, int x, int y, int w, int h, int32_t lat, int32_t lon, int z);
+#endif
+// This frame's map has tiles under it: you, waypoints and the rest are drawn bold, on white halos.
+static bool s_trail_bold_marks = false;
+
 class TrailScreen : public UIScreen {
   UITask*     _task;
   TrailStore* _store;
@@ -64,6 +73,9 @@ class TrailScreen : public UIScreen {
   int     _list_max_scroll    = 0;
   bool    _cfg_dirty      = false;
   bool    _map_grid       = true;   // show scale grid in map view (Enter to toggle)
+  int8_t  _zoom_steps     = 0;      // map view: Up/Down zoom, in halvings from the fit (0); in centres on you
+  bool    _map_tiles      = true;   // the offline tile map behind the map view, when a pack covers it
+  bool    _tiles_drawn    = false;  // the last map frame had tiles under it
   bool    _return_home    = false;  // entered via Home "Map" page → KEY_CANCEL returns to Home
 
   // Waypoint management UI (list / nav / add / mark / rename / delete / send)
@@ -79,7 +91,7 @@ class TrailScreen : public UIScreen {
   // the labels live in member buffers that get refreshed in openActionMenu()
   // and after every LEFT/RIGHT cycle.
   enum ActionId { ACT_MIN_DIST, ACT_UNITS, ACT_GRID, ACT_AUTOPAUSE, ACT_MARK_AVG, ACT_AUTOSAVE, ACT_TOGGLE, ACT_SAVE, ACT_LOAD, ACT_RESET, ACT_EXPORT, ACT_EXPORT_SAVED, ACT_MARK, ACT_WAYPOINTS, ACT_FILE, ACT_SETTINGS,
-                 ACT_SHARE_NOW, ACT_TRACKBACK, ACT_ROUTES, ACT_ROUTE_GUIDE };
+                 ACT_SHARE_NOW, ACT_TRACKBACK, ACT_ROUTES, ACT_ROUTE_GUIDE, ACT_TILES };
   // The action popup is multi-level: a short main menu, plus "Trail file…" and
   // "Settings…" submenus. _menu_level tracks which is open so input is routed
   // correctly (settings rows cycle with LEFT/RIGHT; everything else is Enter).
@@ -93,6 +105,7 @@ class TrailScreen : public UIScreen {
   char      _act_min_dist_label[24];
   char      _act_units_label[24];
   char      _act_grid_label[16];
+  char      _act_tiles_label[20];
   char      _act_autopause_label[24];
   char      _act_mark_avg_label[24];
   char      _act_autosave_label[24];
@@ -109,6 +122,7 @@ public:
 
   void onShow() override {
     _view = V_SUMMARY;
+    _zoom_steps = 0;
     _summary_scroll = 0;
     _list_scroll    = 0;
     _cfg_dirty      = false;
@@ -157,6 +171,8 @@ public:
     else                          renderSummary(display);
 
     if (_action_menu.active) _action_menu.render(display);
+    // Tiles cost ~0.1 s of flash reads a frame: the map view over them redraws every 5 s, recording or not.
+    if (_view == V_MAP && _tiles_drawn) return 5000;
     return _store->isActive() ? 1000 : 5000;
   }
 
@@ -233,6 +249,7 @@ public:
           case ACT_MIN_DIST:
           case ACT_UNITS:
           case ACT_GRID:
+          case ACT_TILES:
           case ACT_MARK_AVG:
           case ACT_AUTOSAVE:
           case ACT_AUTOPAUSE: return true;
@@ -291,6 +308,12 @@ public:
 
     if (keyIsPrev(c)) { _view = (uint8_t)((_view + V_COUNT - 1) % V_COUNT); return true; }
     if (keyIsNext(c)) { _view = (uint8_t)((_view + 1) % V_COUNT);          return true; }
+    // Map view: Up zooms in (centred on you, or the trail's end), Down zooms out; both from the fit.
+    if (_view == V_MAP && (c == KEY_UP || c == KEY_DOWN)) {
+      const int z = _zoom_steps + (c == KEY_UP ? 1 : -1);
+      if (z >= -8 && z <= 6) _zoom_steps = (int8_t)z;
+      return true;
+    }
     if (_view == V_SUMMARY && c == KEY_UP) {
       _summary_scroll = (_summary_scroll > 0) ? _summary_scroll - 1 : _summary_max_scroll;
       return true;
@@ -386,6 +409,8 @@ private:
               "Readout: %s",  (p && p->trail_show_pace) ? "Pace" : "Speed");
     snprintf(_act_grid_label,   sizeof(_act_grid_label),
               "Grid: %s",      _map_grid ? "ON" : "OFF");
+    snprintf(_act_tiles_label,  sizeof(_act_tiles_label),
+              "Map tiles: %s", _map_tiles ? "ON" : "OFF");
     snprintf(_act_autopause_label, sizeof(_act_autopause_label),
               "Auto-pause: %s", NodePrefs::trailAutoPauseLabel(p ? p->trail_autopause_idx : 0));
     snprintf(_act_mark_avg_label, sizeof(_act_mark_avg_label),
@@ -492,6 +517,9 @@ private:
     pushSetting(ACT_AUTOSAVE,  _act_autosave_label);
     if (_view == V_SUMMARY) pushSetting(ACT_UNITS, _act_units_label);
     if (_view == V_MAP)     pushSetting(ACT_GRID,  _act_grid_label);
+#if FEAT_TILE_MAP
+    if (_view == V_MAP)     pushSetting(ACT_TILES, _act_tiles_label);
+#endif
   }
 
   // Cycle a settings value. Returns true if `act` was a settings row.
@@ -500,6 +528,7 @@ private:
     if (act == ACT_MIN_DIST && p) { cycleMinDelta(p, dir); _cfg_dirty = true; refreshActionLabels(); return true; }
     if (act == ACT_UNITS    && p) { cycleUnits(p, dir);    _cfg_dirty = true; refreshActionLabels(); return true; }
     if (act == ACT_GRID)          { _map_grid = !_map_grid;                    refreshActionLabels(); return true; }
+    if (act == ACT_TILES)         { _map_tiles = !_map_tiles;                  refreshActionLabels(); return true; }
     if (act == ACT_AUTOPAUSE && p){ cycleAutoPause(p, dir); _cfg_dirty = true; refreshActionLabels(); return true; }
     if (act == ACT_MARK_AVG  && p){ cycleMarkAvg(p, dir);   _cfg_dirty = true; refreshActionLabels(); return true; }
     if (act == ACT_AUTOSAVE  && p){ p->trail_autosave_lowbatt = !p->trail_autosave_lowbatt; _cfg_dirty = true; refreshActionLabels(); return true; }
@@ -730,6 +759,7 @@ private:
     int32_t min_lat, max_lat, min_lon;
     float   lon_scale_geo, scale;
     int     off_x, off_y, area_x, area_y, area_w, area_h;
+    bool    tiles = false;   // the tile map is under it: the grid keeps to its label, on a white patch
     void project(int32_t lat, int32_t lon, int& px, int& py) const {
       px = off_x + (int)((float)(lon - min_lon) * lon_scale_geo * scale);
       py = off_y + (int)((float)(max_lat - lat) * scale);
@@ -834,6 +864,8 @@ private:
 
   // The map between top and bottom (default: the whole view under the header).
   void renderMap(DisplayDriver& display, int top = -1, int bottom = -1) {
+    _tiles_drawn = false;
+    s_trail_bold_marks = false;
     if (top < 0)    top = display.listStart();
     if (bottom < 0) bottom = display.height() - 2;
 
@@ -874,6 +906,13 @@ private:
     // Degenerate: everything at one coordinate — just centre the markers.
     if (min_lat == max_lat && min_lon == max_lon) {
       int ccx = area_x + area_w / 2, ccy = area_y + area_h / 2;
+#if FEAT_TILE_MAP
+      if (_map_tiles) {
+        const int zz = 14 + _zoom_steps;
+        const int tz = trailMapBegin(zz < 0 ? 0 : zz > 20 ? 20 : zz, min_lat, min_lon);
+        if (tz >= 0) { trailMapDraw(display, area_x, area_y, area_w, area_h, min_lat, min_lon, tz); drawNorth(display, area_x, area_y, area_w, true); _tiles_drawn = s_trail_bold_marks = true; }
+      }
+#endif
       // Only pin a waypoint to the centre in the genuine "lone waypoint, no
       // trail" case. With a trail the centre is the trail's spot, and the
       // waypoints (not folded into this box) belong elsewhere — don't draw
@@ -899,6 +938,26 @@ private:
     float scale_lat = (float)area_h / (lat_span > 0 ? lat_span : 1.0f);
     float scale_lon = (float)area_w / (lon_span > 0 ? lon_span : 1.0f);
     float scale     = (scale_lat < scale_lon) ? scale_lat : scale_lon;
+    scale *= ldexpf(1.0f, _zoom_steps);   // Up/Down: halvings from the fit
+
+    // Offline tiles behind the map: tiles come at whole zooms, so the scale shrinks to the zoom that fits
+    // (at most 2x, or to the pack's deepest zoom for a box smaller than that).
+    int tz = -1;
+    // The centre: the box's, or zoomed in, you (or the trail's end).
+    int32_t clat = (int32_t)(((int64_t)min_lat + max_lat) / 2), clon = (int32_t)(((int64_t)min_lon + max_lon) / 2);
+    if (_zoom_steps > 0) {
+      if (have_gps)        { clat = my_lat; clon = my_lon; }
+      else if (have_trail) { clat = _store->last().lat_1e6; clon = _store->last().lon_1e6; }
+    }
+#if FEAT_TILE_MAP
+    if (_map_tiles) {
+      const float zf = floorf(log2f(lon_scale_geo * scale * 360e6f / 256.0f));
+      if (zf >= 0) {
+        tz = trailMapBegin(zf > 20 ? 20 : (int)zf, clat, clon);
+        if (tz >= 0) scale = (float)(256L << tz) / 360e6f / lon_scale_geo;
+      }
+    }
+#endif
 
     int used_w = (int)(lon_span * scale);
     int used_h = (int)(lat_span * scale);
@@ -906,11 +965,17 @@ private:
     MapProjection proj;
     proj.min_lat = min_lat;  proj.max_lat = max_lat;  proj.min_lon = min_lon;
     proj.lon_scale_geo = lon_scale_geo;  proj.scale = scale;
-    proj.off_x  = area_x + (area_w - used_w) / 2;
-    proj.off_y  = area_y + (area_h - used_h) / 2;
+    // The centre in the middle of the area (at the fit, the box centred as before).
+    proj.off_x  = area_x + area_w / 2 - (int)((float)(clon - min_lon) * lon_scale_geo * scale);
+    proj.off_y  = area_y + area_h / 2 - (int)((float)(max_lat - clat) * scale);
+    (void)used_w; (void)used_h;
     proj.area_x = area_x;  proj.area_y = area_y;
     proj.area_w = area_w;  proj.area_h = area_h;
+    proj.tiles  = tz >= 0;
 
+#if FEAT_TILE_MAP
+    if (tz >= 0) { trailMapDraw(display, area_x, area_y, area_w, area_h, clat, clon, tz); _tiles_drawn = s_trail_bold_marks = true; }
+#endif
     if (_map_grid) renderGrid(display, proj);
 
 #if FEAT_ROUTES
@@ -934,8 +999,19 @@ private:
 
     drawMarkers(display, proj, have_gps, my_lat, my_lon, have_trail);
 
+    drawNorth(display, area_x, area_y, area_w, proj.tiles);
+  }
+
+  // The north marker, on a white patch over tiles.
+  static void drawNorth(DisplayDriver& display, int area_x, int area_y, int area_w, bool tiles) {
     int nx, ny;
     northIconPos(display, area_x, area_w, area_y, nx, ny);
+    if (tiles) {
+      const int s = miniIconScale(display);
+      display.setColor(UIColor::window_bkg);
+      display.fillRect(nx - 1, ny - 1, ICON_MAP_NORTH.w * s + 2, ICON_MAP_NORTH.h * s + 2);
+      display.setColor(UIColor::primary_txt);
+    }
     miniIconDrawTop(display, nx, ny, ICON_MAP_NORTH);
   }
 
@@ -1034,6 +1110,7 @@ private:
     // Grid dots are drawn at mini-icon scale too, so they stay visible instead
     // of shrinking to a single pixel on large-font (e-ink) layouts.
     auto fillSafe = [&](int x, int y) {
+      if (proj.tiles) return;                    // over the tile map: the scale label only
       if (x < area_x || x > x_max || y < area_y || y > y_max) return;
       if (x <= lbl_x2 && y >= lbl_y1) return;   // under the scale label
       if (x >= arr_x1 && y <= arr_y2) return;   // under the north arrow
@@ -1052,6 +1129,11 @@ private:
       }
     }
 
+    if (proj.tiles) {
+      display.setColor(UIColor::window_bkg);
+      display.fillRect(area_x, area_y + area_h - lh - 1, (int)strlen(lbl) * cw + 2, lh + 1);
+      display.setColor(UIColor::primary_txt);
+    }
     display.setCursor(area_x, area_y + area_h - lh);
     display.print(lbl);
   }
@@ -1090,8 +1172,9 @@ private:
     if (!s[0]) return;
     int tw = (int)d.getTextWidth(s);
     int ch = d.getLineHeight();
-    const int cand[4][2] = { { wx + 4, wy - 3 }, { wx - 4 - tw, wy - 3 },
-                             { wx + 4, wy + 3 }, { wx - 4 - tw, wy + 3 } };
+    const int o = s_trail_bold_marks ? 9 : 4;   // clear of a bold marker
+    const int cand[4][2] = { { wx + o, wy - 3 - (o - 4) }, { wx - o - tw, wy - 3 - (o - 4) },
+                             { wx + o, wy + 3 }, { wx - o - tw, wy + 3 } };
     for (int c = 0; c < 4; c++) {
       int lx = cand[c][0], ly = cand[c][1];
       if (lx < ax || lx + tw > ax + aw || ly < ay || ly + ch > ay + ah) continue;
@@ -1099,6 +1182,11 @@ private:
       for (int k = 0; k < nocc; k++)
         if (rectsOverlap(lx, ly, tw, ch, occ[k].x, occ[k].y, occ[k].w, occ[k].h)) { clash = true; break; }
       if (clash) continue;
+      if (s_trail_bold_marks) {   // legible over tiles
+        d.setColor(UIColor::window_bkg);
+        d.fillRect(lx - 1, ly - 1, tw + 2, ch + 1);
+        d.setColor(UIColor::primary_txt);
+      }
       d.setCursor(lx, ly);
       d.print(s);
       if (nocc < occ_max) occ[nocc++] = { lx, ly, tw, ch };
@@ -1112,7 +1200,29 @@ private:
   }
   // Hollow diamond — distinct from the trail's dots (○●), start (+) and
   // current (✕) markers.
+  // Over tiles: shapes drawn pixel by pixel -- ink() says, for an offset from the centre, -1 (not part of
+  // it), 0 (white: the halo and inner marks) or 1 (black).
+  template <typename F> static void boldShape(DisplayDriver& d, int cx, int cy, int r, F ink) {
+    for (int dy = -r; dy <= r; dy++)
+      for (int dx = -r; dx <= r; dx++) {
+        const int c = ink(dx, dy);
+        if (c < 0) continue;
+        d.setColor(c ? UIColor::primary_txt : UIColor::window_bkg);
+        d.fillRect(cx + dx, cy + dy, 1, 1);
+      }
+    d.setColor(UIColor::primary_txt);
+  }
+  // A white square behind a small icon, for the markers that keep their icon over tiles.
+  static void haloBox(DisplayDriver& d, int cx, int cy, int half) {
+    d.setColor(UIColor::window_bkg);
+    d.fillRect(cx - half, cy - half, 2 * half + 1, 2 * half + 1);
+    d.setColor(UIColor::primary_txt);
+  }
   static void drawWaypointMarker(DisplayDriver& d, int cx, int cy) {
+    if (s_trail_bold_marks) {   // a solid diamond with a white centre, in a white halo
+      boldShape(d, cx, cy, 8, [](int dx, int dy) { const int m = abs(dx) + abs(dy); return m > 8 ? -1 : m > 6 ? 0 : m > 2 ? 1 : 0; });
+      return;
+    }
     miniIconDrawCentered(d, cx, cy, ICON_MAP_WAYPOINT);
   }
   static void drawOpenDot(DisplayDriver& d, int cx, int cy) {
@@ -1122,15 +1232,22 @@ private:
     miniIconDrawCentered(d, cx, cy, ICON_MAP_START);
   }
   static void drawCurrentMarker(DisplayDriver& d, int cx, int cy) {
+    if (s_trail_bold_marks) {   // you: a bullseye -- black disc, white ring, black centre -- in a white halo
+      boldShape(d, cx, cy, 7, [](int dx, int dy) { const int r2 = dx * dx + dy * dy;
+        return r2 > 46 ? -1 : r2 > 30 ? 0 : r2 > 9 ? 1 : r2 > 2 ? 0 : 1; });
+      return;
+    }
     miniIconDrawCentered(d, cx, cy, ICON_MAP_CURRENT);
   }
   // Filled diamond — a contact whose position arrived via a [LOC] share.
   static void drawContactMarker(DisplayDriver& d, int cx, int cy) {
+    if (s_trail_bold_marks) haloBox(d, cx, cy, ICON_MAP_CONTACT.w * miniIconScale(d) / 2 + 2);
     miniIconDrawCentered(d, cx, cy, ICON_MAP_CONTACT);
   }
   // Flag — the active Locator/Nav target. Drawn last (on top) so it stays
   // legible even when it lands on the same spot as a waypoint or contact.
   static void drawTargetMarker(DisplayDriver& d, int cx, int cy) {
+    if (s_trail_bold_marks) haloBox(d, cx, cy, ICON_MAP_TARGET.w * miniIconScale(d) / 2 + 2);
     miniIconDrawCentered(d, cx, cy, ICON_MAP_TARGET);
   }
 };

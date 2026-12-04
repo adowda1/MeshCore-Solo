@@ -13,13 +13,16 @@ version.
 
 Every device runs the same firmware; only the map pack differs.
 
-## v1.2 (in testing, not yet committed)
+## v1.2 (2026-12-04)
 
 ### Trail map
 - Offline map tiles are drawn under Tools > Trail's map view, using the same pack as Tools > Map and the Home mini map.
   - The map snaps to the nearest zoom the pack has.
   - Over tiles, the grid dots are hidden. The scale label and the north arrow sit on white patches.
   - New setting: Trail's hold-Enter menu > Settings > Map tiles ON/OFF, shown on the map view.
+- Zoom on the map view: Up zooms in, centred on you (or on the trail's end without a fix), and Down zooms out. Both
+  step from the automatic fit, and leaving the Trail screen goes back to the fit. Over tiles, the map can't zoom in past
+  the pack's closest zoom.
 - Bold markers over tiles:
   - You: a bullseye.
   - Waypoints: a solid diamond with its name on a white label.
@@ -34,9 +37,12 @@ Every device runs the same firmware; only the map pack differs.
   hold-Enter menu.
 
 ### Display
-- Settings > Display > Full rfsh has new timed options: 45s, 60s, 100s, 120s, 320s.
-  - With a timed option, the screen does at most one full refresh in that time.
-  - The count options (Off, 5, 10, 20, 30) work as before.
+- Settings > Display > Full rfsh offers: Off, 5 updates, 10 updates, 20 updates, 30 updates, 45s, 60s, 100s, 120s,
+  320s.
+  - The "updates" options do a full refresh after that many screen updates, as before. Saved settings keep their
+    meaning, and new devices start at 10 updates.
+  - The timed options do at most one full refresh in that time. An idle screen never flashes; the first change after
+    the time is up gets the full refresh.
   - Screens that redraw every second, such as the compass, still wait at least 5 minutes between full refreshes.
 
 ## v1.1, MeshRTS (2026-12-04, `c841154b`)

@@ -39,6 +39,11 @@ class WaypointsView {
   GpsAverager _avg;
 
   PopupMenu      _ctx;               // Rename / Delete / Send on a selected waypoint
+  // Delete asks first, whether from the menu or the quick key (Left on a waypoint row):
+  // "Delete <name>?", Cancel highlighted, so it always takes a deliberate second press.
+  PopupMenu      _del_confirm;
+  int            _del_idx = -1;      // the saved-waypoint index the confirm is about
+  char           _del_title[24];
   bool      _kb_active = false;
   int       _kb_rename_idx = -1;     // -1 = marking new, ≥0 = renaming that index
   int32_t   _mark_lat = 0, _mark_lon = 0;   // pending new-mark position
@@ -275,7 +280,27 @@ class WaypointsView {
 public:
   WaypointsView(UITask* task, TrailStore* store) : _task(task), _store(store) {}
 
-  void reset() { _mode = OFF; _ctx.active = false; _kb_active = false; _kb_field = -1; }
+  void reset() { _mode = OFF; _ctx.active = false; _del_confirm.active = false; _del_idx = -1; _kb_active = false; _kb_field = -1; }
+
+  void askDelete(int wi) {
+    if (wi < 0 || wi >= _task->waypoints().count()) return;
+    char nm[16];
+    StrHelper::strzcpy(nm, _task->waypoints().at(wi).label, sizeof(nm));
+    snprintf(_del_title, sizeof(_del_title), "Delete %s?", nm[0] ? nm : "waypoint");
+    _del_idx = wi;
+    _del_confirm.beginConfirm(_del_title, "Delete");
+  }
+
+  void deleteWaypoint(int wi) {
+    if (wi < 0 || wi >= _task->waypoints().count()) return;
+    const Waypoint& w = _task->waypoints().at(wi);
+    _task->clearTargetIfWaypoint(w.lat_1e6, w.lon_1e6);   // don't leave the Locator pointed at a deleted spot
+    _task->waypoints().remove(wi);
+    _task->saveWaypoints();
+    if (_sel >= wpListCount()) _sel = wpListCount() - 1;
+    if (_sel < 0) _sel = 0;
+    _task->showAlert("Deleted", 800);
+  }
 
   // True while the component owns the screen (a sub-mode or the keyboard is up).
   bool active() const { return _mode != OFF || _kb_active; }
@@ -351,6 +376,7 @@ public:
     if (_mode == NAV) { renderWpNav(display);   return 1000; }
     int mq_delay = renderWpList(display);            // LIST
     if (_ctx.active) _ctx.render(display);
+    if (_del_confirm.active) _del_confirm.render(display);
     return (mq_delay > 0 && mq_delay < 1000) ? mq_delay : 1000;
   }
 
@@ -374,6 +400,13 @@ public:
       return true;
     }
 
+    // "Delete <name>?" — Delete removes it, Cancel / Back keep it.
+    if (_del_confirm.active) {
+      if (_del_confirm.handleInput(c) == PopupMenu::SELECTED && _del_confirm.selectedIndex() == 0) deleteWaypoint(_del_idx);
+      if (!_del_confirm.active) _del_idx = -1;
+      return true;
+    }
+
     // Rename/Delete/Send popup — operates on the saved-waypoint index (the
     // synthetic Trail-start row, if any, is never editable).
     if (_ctx.active) {
@@ -386,15 +419,8 @@ public:
             _kb_rename_idx = wi;
             openKb(_task->waypoints().at(wi).label, WAYPOINT_LABEL_LEN - 1);
           }
-        } else if (sel == 1) {                            // Delete
-          if (wi >= 0 && wi < _task->waypoints().count()) {
-            const Waypoint& w = _task->waypoints().at(wi);
-            _task->clearTargetIfWaypoint(w.lat_1e6, w.lon_1e6);   // don't leave the Locator pointed at a deleted spot
-            _task->waypoints().remove(wi);
-            _task->saveWaypoints();
-            if (_sel >= wpListCount()) _sel = wpListCount() - 1;
-            if (_sel < 0) _sel = 0;
-          }
+        } else if (sel == 1) {                            // Delete: asks first
+          askDelete(wi);
         } else if (sel == 2) {                            // Send (share in a message)
           if (wi >= 0 && wi < _task->waypoints().count()) {
             char text[80];
@@ -474,6 +500,8 @@ public:
       else                    { _mode = NAV; _wp_eta.reset(); }   // a waypoint / Trail-start row
       return true;
     }
+    // Quick delete: Left on a saved waypoint (not Trail-start or the Add rows) asks to delete it.
+    if (c == KEY_LEFT && !selIsStart() && _sel < n) { askDelete(wpIndex()); return true; }
     // Rename/Delete/Send/Locator apply to saved waypoints only — not Trail-start or Add.
     if (c == KEY_CONTEXT_MENU && !selIsStart() && _sel < n &&
         wpIndex() >= 0 && wpIndex() < _task->waypoints().count()) {
