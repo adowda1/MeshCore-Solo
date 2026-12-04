@@ -193,6 +193,9 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
     else if (p.version() == 2 && (!(cw = (tilemap::CmWork*)malloc(sizeof(tilemap::CmWork))) || !p.loadModel(*cw))) result = 1;
     else {
       for (uint16_t t = 0; t < p.count() && !result; t++) {
+#ifdef NRF52_PLATFORM
+        NRF_WDT->RR[0] = 0x6E524635UL;   // a whole v2 pack takes ~30 s+ to decode: past the 30 s watchdog
+#endif
         tilemap::Entry e;
         if (!p.at(t, e)) { result = 3; t_bad = t; break; }
         uint32_t pos = p.dataOffset() + e.data_off;
