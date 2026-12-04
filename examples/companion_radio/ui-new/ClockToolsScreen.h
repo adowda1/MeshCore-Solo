@@ -1,6 +1,7 @@
 #pragma once
-// Clock tools — Alarm, Countdown timer (minutnik), Stopwatch (stoper) and
-// Calendar. Entered with Enter on the home CLOCK page. A small top menu picks
+// Clock tools — Alarm, Countdown timer (minutnik), Stopwatch (stoper),
+// Calendar and Sun & Moon (sunrise / sunset / twilight / moon, from the GPS fix
+// or the saved position; ui-core/SunMoon.h). Entered with Enter on the home CLOCK page. A small top menu picks
 // one of the tools; Cancel backs out a level (tool → menu → home).
 //
 // This screen is pure UI. The time-critical machinery lives in the UI Core's
@@ -30,14 +31,15 @@
 
 #include "InfoKit.h"
 #include "../NodePrefs.h"
+#include "../ui-core/SunMoon.h"
 #include "icons.h"        // drawList / drawRowSelection
 
 class ClockToolsScreen : public UIScreen {
   UITask*    _task;
   NodePrefs* _prefs;
 
-  enum View : uint8_t { V_MENU, V_ALARM, V_TIMER, V_STOPWATCH, V_CALENDAR };
-  static const int MENU_N = 4;
+  enum View : uint8_t { V_MENU, V_ALARM, V_TIMER, V_STOPWATCH, V_CALENDAR, V_SUN };
+  static const int MENU_N = 5;
   uint8_t _view = V_MENU;
   int     _sel = 0, _scroll = 0;       // shared list cursor
   bool    _alarm_dirty = false;        // unsaved edits to alarm_* (persist on exit)
@@ -149,7 +151,7 @@ class ClockToolsScreen : public UIScreen {
   // ── Sub-renders ───────────────────────────────────────────────────────────
   int renderMenu(DisplayDriver& d) {
     drawScreenHeader(d, "Clock tools");
-    static const char* items[MENU_N] = { "Alarm", "Timer", "Stopwatch", "Calendar" };
+    static const char* items[MENU_N] = { "Alarm", "Timer", "Stopwatch", "Calendar", "Sun & Moon" };
     if (_sel > MENU_N - 1) _sel = MENU_N - 1;
     drawList(d, MENU_N, _sel, _scroll, [&](int i, int y, bool sel, int reserve) {
       drawRowSelection(d, y, sel, reserve);
@@ -304,13 +306,90 @@ class ClockToolsScreen : public UIScreen {
     return 60000;
   }
 
+  // A UTC instant as local "H:MM AM" / "HH:MM" (the 12 / 24 h setting); "-" for 0.
+  void fmtLocal(char* b, int n, uint32_t utc) const {
+    struct tm t;
+    if (!utc || !localTm(utc, tzHoursAt(_prefs, utc), t)) { snprintf(b, n, "-"); return; }
+    if (_prefs->clock_12h) snprintf(b, n, "%d:%02d %s", t.tm_hour % 12 ? t.tm_hour % 12 : 12, t.tm_min, t.tm_hour < 12 ? "AM" : "PM");
+    else                   snprintf(b, n, "%02d:%02d", t.tm_hour, t.tm_min);
+  }
+
+  // Sun & Moon for today, or for tomorrow once today's sunset has gone. The
+  // position is the GPS fix, else the saved one (the title says which). Pure
+  // function of the clock and position: only re-drawn when the page is, and
+  // read-only on the GPS (never wakes it).
+  int renderSun(DisplayDriver& d) {
+    LocationProvider* loc = sensors.getLocationProvider();
+    const bool fix = loc && loc->isValid();
+    const long la = fix ? loc->getLatitude() : lround(sensors.node_lat * 1e6);
+    const long lo = fix ? loc->getLongitude() : lround(sensors.node_lon * 1e6);
+    const bool known = labs(la) <= 90000000L && labs(lo) <= 180000000L && (la || lo);   // 999 before a first fix
+    const uint32_t now = rtc_clock.getCurrentTime();
+    struct tm lt;
+    if (!known || !localTm(now, tzHoursAt(_prefs, now), lt) || lt.tm_year < 120) {
+      drawScreenHeader(d, "Sun & Moon");
+      d.drawTextCentered(d.width() / 2, d.height() / 2 - d.getLineHeight() / 2, known ? "Clock not set" : "Needs a GPS fix");
+      return 60000;
+    }
+    const float lat = la / 1e6f, lon = lo / 1e6f;
+    // Local midnight (summer time aware) of today / tomorrow; the day's middle seeds the sun.
+    uint32_t t0 = utcFromLocal(*_prefs, lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, 0, 0, 0);
+    sunmoon::Sun s = sunmoon::sunDay(t0 + 43200, lat, lon);
+    bool tmrw = false;
+    if (s.set && now >= s.set) {   // today is done: show tomorrow
+      struct tm nt;
+      localTm(t0 + 90000, tzHoursAt(_prefs, t0 + 90000), nt);   // 25 h on: tomorrow, summer time change or not
+      t0 = utcFromLocal(*_prefs, nt.tm_year + 1900, nt.tm_mon + 1, nt.tm_mday, 0, 0, 0);
+      s = sunmoon::sunDay(t0 + 43200, lat, lon);
+      tmrw = true;
+    }
+    uint32_t mr, ms;
+    sunmoon::moonRiseSet(t0, t0 + 86400, lat, lon, mr, ms);
+    int pct, ph;
+    sunmoon::moonPhase(t0 + 43200, pct, ph);
+
+    char title[24];
+    snprintf(title, sizeof(title), "Sun & Moon%s", tmrw ? " tmrw" : fix ? "" : " (saved)");
+    drawScreenHeader(d, title);
+    char v[28];
+    int y = d.listStart();
+    const int step = d.lineStep(), right = d.width() - 2;
+    auto row = [&](const char* label, const char* val) {
+      if (y + d.getLineHeight() > d.height()) return;
+      d.setCursor(2, y); d.print(label);
+      d.drawTextRightAlign(right, y, val);
+      y += step;
+    };
+    // Two times to a row ("7:36 AM - 5:30 PM"), so the page fits the 122 px panel without scrolling.
+    char a[12], b[12];
+    auto prow = [&](const char* label, uint32_t t1, uint32_t t2) {
+      fmtLocal(a, sizeof(a), t1); fmtLocal(b, sizeof(b), t2);
+      snprintf(v, sizeof(v), "%s - %s", a, b);
+      row(label, v);
+    };
+    if (s.rise && s.set) prow("Sun", s.rise, s.set);
+    else row("Sun", s.polar == 2 ? "up all day" : "no sunrise");
+    prow("Light", s.dawn, s.dusk);   // civil dawn / dusk
+    if (s.rise && s.set) {
+      fmtLocal(a, sizeof(a), s.noon);
+      snprintf(v, sizeof(v), "%dh %02dm, noon %s", (int)((s.set - s.rise) / 3600), (int)((s.set - s.rise) / 60 % 60), a);
+      row("Day", v);
+    }
+    snprintf(v, sizeof(v), "%s %d%%", sunmoon::PHASE_NAME[ph], pct);
+    row("Moon", v);
+    fmtLocal(a, sizeof(a), mr); fmtLocal(b, sizeof(b), ms);
+    snprintf(v, sizeof(v), "rise %s, set %s", a, b);   // either may be "-" (none today)
+    row("Moon", v);
+    return 60000;
+  }
+
   // ── Input per view ────────────────────────────────────────────────────────
   bool inputMenu(char c) {
     if (c == KEY_CANCEL) { _task->gotoHomeScreen(); return true; }
     if (c == KEY_UP)   { _sel = (_sel > 0) ? _sel - 1 : MENU_N - 1; return true; }
     if (c == KEY_DOWN) { _sel = (_sel < MENU_N - 1) ? _sel + 1 : 0; return true; }
     if (c == KEY_ENTER) {
-      static const View V[MENU_N] = { V_ALARM, V_TIMER, V_STOPWATCH, V_CALENDAR };
+      static const View V[MENU_N] = { V_ALARM, V_TIMER, V_STOPWATCH, V_CALENDAR, V_SUN };
       _view = V[_sel];
       _sel = 0; _scroll = 0; _cal_month = 0;
       return true;
@@ -399,6 +478,11 @@ class ClockToolsScreen : public UIScreen {
     return true;   // other keys just refresh the readout
   }
 
+  bool inputSun(char c) {
+    if (c == KEY_CANCEL) { _view = V_MENU; _sel = 4; }
+    return true;   // any other key refreshes
+  }
+
   // Calendar: Left / Right (Up / Down too) a month, Enter back to this one.
   bool inputCalendar(char c) {
     if (c == KEY_CANCEL) { _view = V_MENU; _sel = 3; return true; }
@@ -432,6 +516,7 @@ public:
       case V_TIMER:     return renderTimer(display);
       case V_STOPWATCH: return renderStopwatch(display);
       case V_CALENDAR:  return renderCalendar(display);
+      case V_SUN:       return renderSun(display);
       default:          return renderMenu(display);
     }
   }
@@ -442,6 +527,7 @@ public:
       case V_TIMER:     return inputTimer(c);
       case V_STOPWATCH: return inputStopwatch(c);
       case V_CALENDAR:  return inputCalendar(c);
+      case V_SUN:       return inputSun(c);
       default:          return inputMenu(c);
     }
   }
