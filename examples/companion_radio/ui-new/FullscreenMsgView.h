@@ -56,7 +56,7 @@ struct FullscreenMsgView {
   // DisplayDriver::getCodepointWidth — O(n) instead of O(n²) substring
   // re-measurement. Works for both fixed- and variable-width fonts.
   static int wrapLines(DisplayDriver& display, const char* text, int max_px,
-                       char out[][FS_CHARS_MAX], int max_lines) {
+                       char out[][FS_CHARS_MAX], int max_lines, int* used = nullptr) {
     int count = 0;
     const uint8_t* seg = (const uint8_t*)text;
     while (*seg && count < max_lines) {
@@ -116,6 +116,7 @@ struct FullscreenMsgView {
       count++;
       seg = next_seg;
     }
+    if (used) *used = (int)(seg - (const uint8_t*)text);   // bytes consumed by the lines returned
     return count;
   }
 

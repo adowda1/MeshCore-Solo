@@ -9,13 +9,17 @@
 // sub-command echoed, or RESP_CODE_OK / RESP_CODE_ERR.
 //
 //   0 INFO                    -> [sub] [ver] [have] [size:4] [crc:4] [tiles:2] [free_kb:4] [max_data]
+//                                [notes_have] [notes_size:4] [notes_crc:4]
 //                                (ver 2: this firmware also reads MCMT v2 packs; uploaders refuse a v2 pack
-//                                 below that, because BEGIN deletes the installed map)
-//   1 BEGIN [size:4] [crc:4]  -> [sub] [free_kb:4]     (deletes the old pack; ERR TABLE_FULL if no room)
+//                                 below that, because BEGIN deletes the installed map. ver 3: the notes file)
+//   1 BEGIN [size:4] [crc:4] [target]
+//                             -> [sub] [free_kb:4]     (deletes the old file of that target; ERR TABLE_FULL if no
+//                                room, or if map + notes would pass MAX_PACK). target 0 (or absent) = the map,
+//                                1 = /notes/notes.txt (plain text; its crc is the CRC-32 of the whole file)
 //   2 DATA  [offset:4] bytes  -> OK                     (offset == bytes written so far, else the upload ends)
 //   3 END                     -> [sub] [result]         (0 = verified and installed; else ERR FILE_IO)
 //   4 ABORT                   -> OK
-//   5 DELETE                  -> OK
+//   5 DELETE [target]         -> OK
 //   6 CHECK                   -> decodes every strip of the installed pack (see below)
 
 #if FEAT_TILE_MAP
@@ -25,13 +29,16 @@
 
 namespace maptiles_cmd {
   enum : uint8_t { INFO = 0, BEGIN = 1, DATA = 2, END = 3, ABORT = 4, DELETE = 5, CHECK = 6 };
-  static const uint8_t PROTO_VER = 2;
+  static const uint8_t PROTO_VER = 3;
   static const int MAX_DATA = MAX_FRAME_SIZE - 6;
   static const char* PACK = "/maps/tiles.mcmt";
   static const char* TEMP = "/maps/tiles.tmp";
+  static const char* NOTES = "/notes/notes.txt";
+  static const char* NOTES_TEMP = "/notes/notes.tmp";
   static const uint32_t SPARE_KB = 64;     // left free for contact saves and message history after the pack
   // The pack may not take the room 500 saved messages and the contacts need later, even when an upload
-  // happens while Keep messages is off: 412 LittleFS blocks (storage audit in the maps tools repo).
+  // happens while Keep messages is off: 412 LittleFS blocks (storage audit in the maps tools repo). The notes
+  // file shares that budget: map + notes <= MAX_PACK.
   static const uint32_t MAX_PACK = 1684288;
 
   static const uint32_t STALL_MS = 30000;  // no DATA for this long: the upload is dropped (cable pulled)
@@ -39,13 +46,24 @@ namespace maptiles_cmd {
   struct Upload {
     File* f = nullptr;
     uint32_t size = 0, crc = 0, written = 0, last_ms = 0;
-    bool booted = false;
+    bool booted = false, notes = false;   // notes: the upload in progress is the notes file
+    const char* temp() const { return notes ? NOTES_TEMP : TEMP; }
     bool active() const { return f != nullptr; }
   };
   static Upload up;
 
   inline void put32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (v >> (8 * i)) & 0xFF; }
   inline uint32_t get32(const uint8_t* p) { return p[0] | (p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+  inline uint32_t crcOf(File& f, uint32_t size) {   // CRC-32 of the whole file, 256 B at a time
+    uint8_t b[256]; uint32_t c = 0, off = 0;
+    while (off < size) {
+      const uint32_t n = size - off < sizeof(b) ? size - off : sizeof(b);
+      if (f.read(b, n) != (int)n) return ~0u;   // a short read must not match the expected CRC by chance
+      c = tilemap::crc32(c, b, n); off += n;
+    }
+    return c;
+  }
 
   struct FileSrc : tilemap::PackSource {
     File* f;
@@ -61,10 +79,13 @@ void MyMesh::mapUploadPoll() {
   using namespace maptiles_cmd;
   FILESYSTEM* fs = _store ? _store->getSecondaryFS() : nullptr;
   if (!fs) return;
-  if (!up.booted) { up.booted = true; if (!up.active() && fs->exists(TEMP)) fs->remove(TEMP); }
+  if (!up.booted) {
+    up.booted = true;
+    if (!up.active()) { if (fs->exists(TEMP)) fs->remove(TEMP); if (fs->exists(NOTES_TEMP)) fs->remove(NOTES_TEMP); }
+  }
   if (up.active() && millis() - up.last_ms > STALL_MS) {
     up.f->close(); delete up.f; up.f = nullptr;
-    if (fs->exists(TEMP)) fs->remove(TEMP);
+    if (fs->exists(up.temp())) fs->remove(up.temp());
   }
 }
 
@@ -83,7 +104,14 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
   int i = 0;
   auto endUpload = [&](bool remove_temp) {
     if (up.f) { up.f->close(); delete up.f; up.f = nullptr; }
-    if (remove_temp && fs->exists(TEMP)) fs->remove(TEMP);
+    if (remove_temp) { if (fs->exists(TEMP)) fs->remove(TEMP); if (fs->exists(NOTES_TEMP)) fs->remove(NOTES_TEMP); }
+  };
+  auto sizeOf = [&](const char* path) -> uint32_t {
+    if (!fs->exists(path)) return 0;
+    File f = _store->openRead(fs, path);
+    const uint32_t n = f ? f.size() : 0;
+    f.close();
+    return n;
   };
   auto freeKb = [&]() -> uint32_t {
     const uint32_t total = _store->getStorageTotalKb(), used = _store->getStorageUsedKb();
@@ -107,19 +135,35 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
     put32(&out_frame[i], freeKb()); i += 4;
     out_frame[i++] = (uint8_t)MAX_DATA;
     if (f) { f->close(); delete f; }
+    uint32_t nsize = 0, ncrc = 0;
+    if (!up.active() && fs->exists(NOTES)) {
+      File nf = _store->openRead(fs, NOTES);
+      if (nf) { nsize = nf.size(); ncrc = crcOf(nf, nsize); }
+      nf.close();
+    }
+    out_frame[i++] = nsize ? 1 : 0;
+    put32(&out_frame[i], nsize); i += 4;
+    put32(&out_frame[i], ncrc); i += 4;
     _serial->writeFrame(out_frame, i);
 
   } else if (sub == BEGIN) {
     if (len < 10) { writeErrFrame(ERR_CODE_ILLEGAL_ARG); return; }
+    const uint8_t target = len > 10 ? frame[10] : 0;
+    if (target > 1) { writeErrFrame(ERR_CODE_ILLEGAL_ARG); return; }
+    const bool notes = target == 1;
     endUpload(true);
-    tilemapReleasePack();
-    if (fs->exists(PACK)) fs->remove(PACK);
+    if (!notes) tilemapReleasePack();
+    const char* dest = notes ? NOTES : PACK;
+    if (fs->exists(dest)) fs->remove(dest);
     const uint32_t size = get32(&frame[2]);
-    if (size < tilemap::HEADER || size > MAX_PACK || ((size + 1023) / 1024) + SPARE_KB > freeKb()) {
+    if (size < (notes ? 1u : (uint32_t)tilemap::HEADER) || size > MAX_PACK ||
+        size + sizeOf(notes ? PACK : NOTES) > MAX_PACK || ((size + 1023) / 1024) + SPARE_KB > freeKb()) {
       writeErrFrame(ERR_CODE_TABLE_FULL); return;
     }
-    if (!fs->exists("/maps")) fs->mkdir("/maps");
-    up.f = new File(fs->open(TEMP, FILE_O_WRITE));
+    const char* dir = notes ? "/notes" : "/maps";
+    if (!fs->exists(dir)) fs->mkdir(dir);
+    up.notes = notes;
+    up.f = new File(fs->open(up.temp(), FILE_O_WRITE));
     if (!up.f || !*up.f) { endUpload(true); writeErrFrame(ERR_CODE_FILE_IO_ERROR); return; }
     up.size = size; up.crc = get32(&frame[6]); up.written = 0; up.last_ms = millis();
     out_frame[i++] = RESP_CODE_MAP_TILES; out_frame[i++] = BEGIN;
@@ -141,7 +185,11 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
     const bool complete = up.written == up.size;
     endUpload(false);
     bool ok = false;
-    if (complete) {
+    if (complete && up.notes) {
+      File f = _store->openRead(fs, NOTES_TEMP);
+      ok = f && crcOf(f, up.size) == up.crc;
+      f.close();
+    } else if (complete) {
       File* f = new File(_store->openRead(fs, TEMP));
       if (f && *f) {
         FileSrc src; src.f = f;
@@ -155,8 +203,8 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
       }
       delete f;
     }
-    if (ok) ok = fs->rename(TEMP, PACK);
-    if (!ok) { if (fs->exists(TEMP)) fs->remove(TEMP); writeErrFrame(ERR_CODE_FILE_IO_ERROR); return; }
+    if (ok) ok = fs->rename(up.temp(), up.notes ? NOTES : PACK);
+    if (!ok) { if (fs->exists(up.temp())) fs->remove(up.temp()); writeErrFrame(ERR_CODE_FILE_IO_ERROR); return; }
     out_frame[i++] = RESP_CODE_MAP_TILES; out_frame[i++] = END; out_frame[i++] = 0;
     _serial->writeFrame(out_frame, i);
 
@@ -225,9 +273,12 @@ void MyMesh::handleMapTilesCommand(const uint8_t* frame, size_t len) {
     _serial->writeFrame(out_frame, i);
 
   } else if (sub == DELETE) {
+    const uint8_t target = len > 2 ? frame[2] : 0;
+    if (target > 1) { writeErrFrame(ERR_CODE_ILLEGAL_ARG); return; }
     endUpload(true);
-    tilemapReleasePack();
-    if (fs->exists(PACK)) fs->remove(PACK);
+    if (target == 0) tilemapReleasePack();
+    const char* dest = target == 1 ? NOTES : PACK;
+    if (fs->exists(dest)) fs->remove(dest);
     writeOKFrame();
 
   } else {

@@ -117,6 +117,7 @@ static const telemetry::Style L1_INFO      = { "\xc2\xb0", true,  false, 5 };
 #include "FlashlightScreen.h"
 #if FEAT_TILE_MAP
 #include "TileMapScreen.h"
+#include "NotesScreen.h"
 static TileMapScreen* s_tilemap_screen = nullptr;
 #endif
 #include "ToolsScreen.h"
@@ -255,6 +256,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #if FEAT_TILE_MAP
   tilemap = new TileMapScreen(this);
   s_tilemap_screen = static_cast<TileMapScreen*>(tilemap);
+  notes_screen = new NotesScreen(this);
 #endif
 #if defined(PIN_GPIO1)
   gpio_screen        = new GpioScreen(this, node_prefs);
@@ -306,6 +308,7 @@ void UITask::gotoRepeaterScreen()  { setCurrScreen(repeater_screen); }
 void UITask::gotoClockTools()      { setCurrScreen(clock_tools); }
 void UITask::gotoFlashlight()      { setCurrScreen(flashlight); }
 void UITask::gotoTileMap()         { setCurrScreen(tilemap); }
+void UITask::gotoNotes()           { setCurrScreen(notes_screen); }
 #if FEAT_TILE_MAP
 // Called by the tile loader (MyMeshMapTiles.h) before it deletes the pack file.
 void tilemapReleasePack() { if (s_tilemap_screen) s_tilemap_screen->onHide(); }

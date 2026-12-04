@@ -16,7 +16,7 @@ public:
     ACT_SOS, ACT_BOT, ACT_AUTOADVERT, ACT_REPEATER, ACT_ADMIN,
     ACT_CLOCK, ACT_RINGTONE, ACT_FLASHLIGHT
 #if FEAT_TILE_MAP
-    , ACT_TILEMAP
+    , ACT_TILEMAP, ACT_NOTES
 #endif
 #if defined(PIN_GPIO1)
     , ACT_GPIO
@@ -58,6 +58,7 @@ public:
       case ACT_FLASHLIGHT:  task->gotoFlashlight();        break;
 #if FEAT_TILE_MAP
       case ACT_TILEMAP:     task->gotoTileMap();           break;
+      case ACT_NOTES:       task->gotoNotes();             break;
 #endif
 #if defined(PIN_GPIO1)
       case ACT_GPIO:        task->gotoGpioScreen();        break;
@@ -147,6 +148,9 @@ const ToolsScreen::Tool ToolsScreen::COMMS_TOOLS[] = {
 const ToolsScreen::Tool ToolsScreen::SYSTEM_TOOLS[] = {
   { "Clock Tools",     ACT_CLOCK },
   { "Ringtone Editor", ACT_RINGTONE },
+#if FEAT_TILE_MAP
+  { "Notes",          ACT_NOTES },
+#endif
 #if !defined(EINK_DISPLAY_MODEL)   // Features::IS_EINK: no light to give
   { "Flashlight",      ACT_FLASHLIGHT },
 #endif

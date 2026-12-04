@@ -152,6 +152,7 @@ class UITask : public UITaskBase, public UiCoreHost {
   UIScreen* clock_tools = nullptr;
   UIScreen* flashlight = nullptr;   // not on e-ink (Features::IS_EINK)
   UIScreen* tilemap = nullptr;      // FEAT_TILE_MAP
+  UIScreen* notes_screen = nullptr; // FEAT_TILE_MAP
 #if defined(PIN_GPIO1)
   UIScreen* gpio_screen = nullptr;
 #endif
@@ -458,6 +459,7 @@ public:
   void gotoClockTools();   // Alarm / Timer / Stopwatch (from the home Clock page)
   void gotoFlashlight();
   void gotoTileMap();
+  void gotoNotes();
   void gotoSosScreen();
   void pickSosContact(int slot);           // open the Direct list for an SOS slot
   // SOS: the full-screen status over everything, also on a locked device. Back
