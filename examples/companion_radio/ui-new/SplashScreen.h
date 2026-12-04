@@ -1,6 +1,6 @@
 #pragma once
 // Included into UITask.cpp only (see the note on screen fragments there).
-#ifdef MESHDOWN
+#ifdef MESHRTS
 #include "../ui-core/Pinup.h"
 #endif
 
@@ -47,17 +47,17 @@ public:
     dismiss_after = _start + BOOT_SCREEN_MILLIS;
   }
 
-#ifdef MESHDOWN
-  // MeshDown: the pin-up (ui-core/Pinup.h) beside "meshdown" in the wordmark's lettering (above it on a
-  // portrait panel), the MeshDown version, upstream version + build date, and the loading dots. One still frame.
-  int renderMeshDown(DisplayDriver& display) {
+#ifdef MESHRTS
+  // MeshRTS: the pin-up (ui-core/Pinup.h) beside "meshrts" in the wordmark's lettering (above it on a
+  // portrait panel), the MeshRTS version, upstream version + build date, and the loading dots. One still frame.
+  int renderMeshRTS(DisplayDriver& display) {
     display.setTextSize(1);
     display.setColor(UIColor::primary_txt);
     const int lh = display.getLineHeight();
     const bool land = display.width() >= display.height();
     int sc = 1;   // the pin-up and the lettering grow together on the bigger panels
-    while ((sc + 1) * pinup::H + 4 <= display.height() && (sc + 1) * (pinup::W + lettering::textW("meshdown", 2)) + 16 <= display.width()) sc++;
-    if (!land) { sc = 1; while ((sc + 1) * (pinup::H + lettering::LOGO_H) + lh * 2 + 30 <= display.height() && (sc + 1) * lettering::textW("meshdown", 2) + 4 <= display.width()) sc++; }
+    while ((sc + 1) * pinup::H + 4 <= display.height() && (sc + 1) * (pinup::W + lettering::textW("meshrts", 2)) + 16 <= display.width()) sc++;
+    if (!land) { sc = 1; while ((sc + 1) * (pinup::H + lettering::LOGO_H) + lh * 2 + 30 <= display.height() && (sc + 1) * lettering::textW("meshrts", 2) + 4 <= display.width()) sc++; }
 
     const int gw = pinup::W * sc, gh = pinup::H * sc;
     const int gx = land ? 6 * sc : (display.width() - gw) / 2;
@@ -74,16 +74,16 @@ public:
     const int cx = land ? (gx + gw + 4 + display.width()) / 2 : display.width() / 2;
     const int block_h = lettering::LOGO_H * sc + 6 * sc + lh * 2 + 2;
     int y = land ? (display.height() - 8 - block_h) / 2 : gy + gh + 8;
-    const int word_w = lettering::textW("meshdown", 2) * sc;
+    const int word_w = lettering::textW("meshrts", 2) * sc;
     if (word_w <= display.width() - 4) {
-      drawLettering(display, "meshdown", cx - word_w / 2, y, 2 * sc, sc);
-    } else {   // portrait 2.13" (122 px): "mesh" over "down"
+      drawLettering(display, "meshrts", cx - word_w / 2, y, 2 * sc, sc);
+    } else {   // portrait 2.13" (122 px): "mesh" over "rts"
       drawLettering(display, "mesh", cx - lettering::textW("mesh", 2) * sc / 2, y, 2 * sc, sc);
       y += lettering::LOGO_H * sc + 3 * sc;
-      drawLettering(display, "down", cx - lettering::textW("down", 2) * sc / 2, y, 2 * sc, sc);
+      drawLettering(display, "rts", cx - lettering::textW("rts", 2) * sc / 2, y, 2 * sc, sc);
     }
     y += lettering::LOGO_H * sc + 6 * sc;
-    const char* v = strncmp(_solo_ver, "meshdown-", 9) == 0 ? _solo_ver + 9 : _solo_ver;
+    const char* v = strncmp(_solo_ver, "meshrts-", 8) == 0 ? _solo_ver + 9 : _solo_ver;
     display.drawTextCentered(cx, y, v[0] ? v : "dev");
     y += lh + 2;
     display.drawTextCentered(cx, y, _line2);
@@ -93,8 +93,8 @@ public:
 #endif
 
   int render(DisplayDriver& display) override {
-#ifdef MESHDOWN
-    return renderMeshDown(display);
+#ifdef MESHRTS
+    return renderMeshRTS(display);
 #endif
     const bool anim = !display.isEink();
     const unsigned long t = anim ? millis() - _start : 100000UL;   // e-ink: the settled frame
