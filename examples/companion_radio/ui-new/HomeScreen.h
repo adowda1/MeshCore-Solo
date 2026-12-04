@@ -353,7 +353,7 @@ class HomeScreen : public UIScreen {
                                   _node_prefs ? _node_prefs->advert_auto_interval_sec : 0)]);
     } else if (page == TOOLS) {
       add("All tools", Q_MORE, QA_MORE, 0);
-      for (int i = 0; i < ToolsScreen::RECENT_MAX; i++) {
+      for (int i = 0; i < ToolsScreen::RECENT_MAX && n < quickFit(); i++) {
         const ToolsScreen::Action a = ToolsScreen::s_recent[i];
         add(ToolsScreen::labelOf(a), Q_VALUE, QA_TOOL, (uint8_t)a);
         toolState(a, rows[n - 1].value, sizeof(rows[0].value));
@@ -735,6 +735,15 @@ public:
 #endif
   }
 
+  // The "you" marker of the offline map screen; the plain mini-icon without it.
+  static void drawYou(DisplayDriver& d, int x, int y) {
+#if FEAT_TILE_MAP
+    TileMapScreen::drawYou(d, x, y);
+#else
+    miniIconDrawCentered(d, x, y, ICON_MAP_CURRENT);
+#endif
+  }
+
   bool drawMapPreview(DisplayDriver& display, int ax, int ay, int aw, int ah) {
     if (aw < 8 || ah < 8) return false;
     bool init = false;
@@ -783,7 +792,7 @@ public:
       backdrop();
       for (int i = 0; i < LiveTrackStore::CAPACITY; i++)
         if (lt.isActive(i, now)) { miniIconDrawCentered(display, cx, cy, ICON_MAP_CONTACT); break; }
-      if (have_gps || !tr.empty()) miniIconDrawCentered(display, cx, cy, ICON_MAP_CURRENT);
+      if (have_gps || !tr.empty()) drawYou(display, cx, cy);
       if (have_tgt) miniIconDrawCentered(display, cx, cy, ICON_MAP_TARGET);   // highlight on top
       return true;
     }
@@ -821,7 +830,7 @@ public:
       int px, py; project(lt.slotAt(i).lat_1e6, lt.slotAt(i).lon_1e6, px, py);
       miniIconDrawCentered(display, px, py, ICON_MAP_CONTACT);
     }
-    if (have_gps) { int px, py; project(mla, mlo, px, py); miniIconDrawCentered(display, px, py, ICON_MAP_CURRENT); }
+    if (have_gps) { int px, py; project(mla, mlo, px, py); drawYou(display, px, py); }
     // Active target flag drawn last so it stays legible even atop a contact/own dot.
     if (have_tgt) { int px, py; project(tla, tlo, px, py); miniIconDrawCentered(display, px, py, ICON_MAP_TARGET); }
 
@@ -1852,6 +1861,12 @@ public:
       return true;
     }
     if (c == KEY_ENTER && _page == HomePage::MAP) {
+#if FEAT_TILE_MAP
+      // An offline pack is installed: open the tile map (Back returns here); else the Trail map view.
+      DataStore* ds = the_mesh.getDataStore();
+      FILESYSTEM* fs = ds ? ds->getSecondaryFS() : nullptr;
+      if (fs && fs->exists(TileMapScreen::PATH)) { ToolsScreen::run(_task, ToolsScreen::ACT_TILEMAP, true); return true; }
+#endif
       _task->gotoMapScreen();
       return true;
     }

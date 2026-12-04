@@ -25,9 +25,9 @@ public:
   struct Tool { const char* label; Action action; };
   struct Section { const char* name; const Tool* tools; uint8_t count; };
 
-  // The two tools used last, newest first, for the Home Tools panel. Kept in
-  // RAM only: a reboot starts again from Nodes and Live Share.
-  static const int RECENT_MAX = 2;
+  // The five tools used last, newest first, for the Home Tools panel. Kept in
+  // RAM only: a reboot starts again from the defaults below.
+  static const int RECENT_MAX = 5;
   static Action s_recent[RECENT_MAX];
 
   static const char* labelOf(Action a) {
@@ -41,7 +41,10 @@ public:
   // tool's Back returns to Home instead of this list.
   static void run(UITask* task, Action a, bool from_home = false) {
     task->setToolFromHome(from_home);
-    if (s_recent[0] != a) { s_recent[1] = s_recent[0]; s_recent[0] = a; }
+    int i = 0;   // move to front: shift the entries above a's old slot (the last, if new) down one
+    while (i < RECENT_MAX - 1 && s_recent[i] != a) i++;
+    for (; i > 0; i--) s_recent[i] = s_recent[i - 1];
+    s_recent[0] = a;
     switch (a) {
       case ACT_NEARBY:      task->gotoNearbyScreen();      break;
       case ACT_LIVESHARE:   task->gotoLiveShareScreen();   break;
@@ -126,7 +129,13 @@ public:
   }
 };
 
-ToolsScreen::Action ToolsScreen::s_recent[ToolsScreen::RECENT_MAX] = { ACT_NEARBY, ACT_LIVESHARE };
+ToolsScreen::Action ToolsScreen::s_recent[ToolsScreen::RECENT_MAX] = {
+#if FEAT_TILE_MAP
+  ACT_TILEMAP, ACT_NEARBY, ACT_LIVESHARE, ACT_COMPASS, ACT_NOTES
+#else
+  ACT_NEARBY, ACT_LIVESHARE, ACT_COMPASS, ACT_TRAIL, ACT_LOCATOR
+#endif
+};
 
 const ToolsScreen::Tool ToolsScreen::LOCATION_TOOLS[] = {
 #if FEAT_TILE_MAP

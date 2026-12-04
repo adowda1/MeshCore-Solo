@@ -36,6 +36,14 @@ public:
   // GPS stays on (not duty-cycled) while the map follows you, for 3 minutes after the last key (UITask).
   bool wantsLiveGps() const { return _pack.ok() && _follow && millis() - _last_key_ms < 180000UL; }
 
+  // The "you" marker: a square ring and dot on a white halo (also used by the Home map page).
+  static void drawYou(DisplayDriver& d, int x, int y) {
+    d.setColor(UIColor::window_bkg); d.fillRect(x - 6, y - 6, 13, 13);
+    d.setColor(UIColor::primary_txt);
+    d.drawRect(x - 5, y - 5, 11, 11); d.drawRect(x - 4, y - 4, 9, 9);   // a square ring: crisp on 1-bit
+    d.fillRect(x - 1, y - 1, 3, 3);
+  }
+
   void onShow() override {
     _last_key_ms = millis();
     _zoom_mode = false;
@@ -664,10 +672,7 @@ private:
   void drawMe(DisplayDriver& d, int32_t lat, int32_t lon) {
     int x, y;
     if (toScreen(lat, lon, x, y)) {
-      d.setColor(UIColor::window_bkg); d.fillRect(x - 6, y - 6, 13, 13);
-      d.setColor(UIColor::primary_txt);
-      d.drawRect(x - 5, y - 5, 11, 11); d.drawRect(x - 4, y - 4, 9, 9);   // a square ring: crisp on 1-bit
-      d.fillRect(x - 1, y - 1, 3, 3);
+      drawYou(d, x, y);
       return;
     }
     // Off screen: a filled arrowhead on the edge pointing to you.
