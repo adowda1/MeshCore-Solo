@@ -13,11 +13,11 @@
 // slot on page 0 holds the comma; punctuation is grouped as . , ! ?
 static const int KB_PAGES      = 2;
 static const char KB_CHARS[KB_PAGES][4][10] = {
-  { // page 0 — letters + digits
-    {'a','b','c','d','e','f','g','h','i','j'},
-    {'k','l','m','n','o','p','q','r','s','t'},
-    {'u','v','w','x','y','z','.',',','!','?'},
+  { // page 0 — QWERTY letters, digits on top as on a keyboard
     {'1','2','3','4','5','6','7','8','9','0'},
+    {'q','w','e','r','t','y','u','i','o','p'},
+    {'a','s','d','f','g','h','j','k','l','.'},
+    {'z','x','c','v','b','n','m',',','!','?'},
   },
   { // page 1 — symbols + digits (ASCII only — one byte per key)
     {'@','#','&','*','(',')','-','_','+','='},
