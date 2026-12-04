@@ -43,7 +43,8 @@ class ClockToolsScreen : public UIScreen {
   uint8_t _view = V_MENU;
   int     _sel = 0, _scroll = 0;       // shared list cursor
   bool    _alarm_dirty = false;        // unsaved edits to alarm_* (persist on exit)
-  int     _cal_month = 0;              // Calendar: months from the current one
+  bool    _sun_tmrw = false;           // Sun & Moon: Left = today, Right = tomorrow
+  int     _cal_month = 0;            // Calendar: months from the current one
 
   // Countdown config (the duration to start; the running countdown lives in UITask).
   uint8_t _timer_h = 0, _timer_m = 5, _timer_s = 0;
@@ -314,7 +315,7 @@ class ClockToolsScreen : public UIScreen {
     else                   snprintf(b, n, "%02d:%02d", t.tm_hour, t.tm_min);
   }
 
-  // Sun & Moon for today, or for tomorrow once today's sunset has gone. The
+  // Sun & Moon for today, or tomorrow (Right; Left back). The
   // position is the GPS fix, else the saved one (the title says which). Pure
   // function of the clock and position: only re-drawn when the page is, and
   // read-only on the GPS (never wakes it).
@@ -334,22 +335,19 @@ class ClockToolsScreen : public UIScreen {
     const float lat = la / 1e6f, lon = lo / 1e6f;
     // Local midnight (summer time aware) of today / tomorrow; the day's middle seeds the sun.
     uint32_t t0 = utcFromLocal(*_prefs, lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, 0, 0, 0);
-    sunmoon::Sun s = sunmoon::sunDay(t0 + 43200, lat, lon);
-    bool tmrw = false;
-    if (s.set && now >= s.set) {   // today is done: show tomorrow
+    if (_sun_tmrw) {   // Right: tomorrow
       struct tm nt;
       localTm(t0 + 90000, tzHoursAt(_prefs, t0 + 90000), nt);   // 25 h on: tomorrow, summer time change or not
       t0 = utcFromLocal(*_prefs, nt.tm_year + 1900, nt.tm_mon + 1, nt.tm_mday, 0, 0, 0);
-      s = sunmoon::sunDay(t0 + 43200, lat, lon);
-      tmrw = true;
     }
+    const sunmoon::Sun s = sunmoon::sunDay(t0 + 43200, lat, lon);
     uint32_t mr, ms;
     sunmoon::moonRiseSet(t0, t0 + 86400, lat, lon, mr, ms);
     int pct, ph;
     sunmoon::moonPhase(t0 + 43200, pct, ph);
 
-    char title[24];
-    snprintf(title, sizeof(title), "Sun & Moon%s", tmrw ? " tmrw" : fix ? "" : " (saved)");
+    char title[32];
+    snprintf(title, sizeof(title), "Sun & Moon: %s%s", _sun_tmrw ? "Tomorrow" : "Today", fix ? "" : " (saved)");
     drawScreenHeader(d, title);
     char v[28];
     int y = d.listStart();
@@ -391,7 +389,7 @@ class ClockToolsScreen : public UIScreen {
     if (c == KEY_ENTER) {
       static const View V[MENU_N] = { V_ALARM, V_TIMER, V_STOPWATCH, V_CALENDAR, V_SUN };
       _view = V[_sel];
-      _sel = 0; _scroll = 0; _cal_month = 0;
+      _sel = 0; _scroll = 0; _cal_month = 0; _sun_tmrw = false;
       return true;
     }
     return true;
@@ -480,6 +478,8 @@ class ClockToolsScreen : public UIScreen {
 
   bool inputSun(char c) {
     if (c == KEY_CANCEL) { _view = V_MENU; _sel = 4; }
+    else if (keyIsPrev(c)) _sun_tmrw = false;
+    else if (keyIsNext(c)) _sun_tmrw = true;
     return true;   // any other key refreshes
   }
 

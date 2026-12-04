@@ -5,7 +5,8 @@
 // Keys -- MOVE mode (the default): up/down/left/right move half a screen; Enter switches to ZOOM mode.
 //         ZOOM mode: up zooms in, down zooms out, left jumps back to you; Enter returns to MOVE.
 //         Hold Enter: a menu -- Back to me, Mark here (a waypoint at the cross in the centre, or where
-//         you are while the map follows you), Overlays on/off. Back leaves the map.
+//         you are while the map follows you), Overlays on/off, Go to... (pick a saved waypoint as the Locator
+//         target; with a fix, the top left then reads "0.8mi NE" to it), Stop going. Back leaves the map.
 // Each part of the screen shows the most detailed tile the pack has there; past it, tiles are magnified
 // (up to MAX_MAGNIFY zoom levels). The corner shows the zoom ("z13"), "<11" when the tile under the centre
 // is a magnified zoom 11 one, and brackets ("[z13]") while the joystick is in ZOOM mode.
@@ -38,7 +39,7 @@ public:
   void onShow() override {
     _last_key_ms = millis();
     _zoom_mode = false;
-    _menu.active = false;
+    _menu.active = false; _goto = false;
     _error = 0;
     openPack();
     _follow = true;
@@ -53,12 +54,22 @@ public:
     if (_menu.active) {
       const PopupMenu::Result r = _menu.handleInput(c);
       const int i = _menu.selectedIndex();
+      if (_goto) {   // the waypoint picker: Enter sets the target, Back returns to the menu
+        if (r == PopupMenu::SELECTED && i < _gn) {
+          const Waypoint& w = _task->waypoints().at(_gi[i]);
+          _task->setTargetNow(0, nullptr, w.lat_1e6, w.lon_1e6, w.label);
+          _goto = false;
+        } else if (r == PopupMenu::CANCELLED) { _goto = false; openMenu(); }
+        return true;
+      }
       if (r == PopupMenu::VALUE_NEXT || (i == 2 && (c == KEY_LEFT || c == KEY_RIGHT))) {
         _overlays = !_overlays;
         openMenu();
       } else if (r == PopupMenu::SELECTED) {
         if (i == 0) followMe();
         else if (i == 1) markHere();
+        else if (i == 3) openGoto();
+        else if (i == 4) { _task->clearTarget(); the_mesh.savePrefs(); _task->showAlert("Target cleared", 1200); }
       }
       return true;
     }
@@ -66,18 +77,21 @@ public:
     if (!_pack.ok()) return false;
     const int w = _w > 0 ? _w : 250, h = _h > 0 ? _h : 122;
     if (c == KEY_ENTER) { _zoom_mode = !_zoom_mode; return true; }
-    if (c == KEY_CONTEXT_MENU) { _menu.active = false; openMenu(); return true; }
+    if (c == KEY_CONTEXT_MENU) { _menu.active = false; _goto = false; openMenu(); return true; }
     if (_zoom_mode) {
       if (c == KEY_UP)   { zoom(+1); return true; }
       if (c == KEY_DOWN) { zoom(-1); return true; }
       if (c == KEY_LEFT) { followMe(); return true; }
       return false;
     }
+    // One step is the same distance every way: half the shorter side, so left/right don't jump twice as far
+    // as up/down on the wide panel.
+    const int step = (w < h ? w : h) / 2;
     switch ((uint8_t)c) {
-      case KEY_UP:    _view.pan(0, -h / 2); break;
-      case KEY_DOWN:  _view.pan(0, h / 2);  break;
-      case KEY_LEFT:  _view.pan(-w / 2, 0); break;
-      case KEY_RIGHT: _view.pan(w / 2, 0);  break;
+      case KEY_UP:    _view.pan(0, -step); break;
+      case KEY_DOWN:  _view.pan(0, step);  break;
+      case KEY_LEFT:  _view.pan(-step, 0); break;
+      case KEY_RIGHT: _view.pan(step, 0);  break;
       default: return false;
     }
     _follow = false;
@@ -130,6 +144,7 @@ public:
     if (_overlays) drawGoalArrow(display, gps, lat, lon);
     drawScale(display);
     drawCorner(display);
+    if (gps) drawHeading(display, lat, lon);
     if (_error) message(display, "Map read error");
     if (_menu.active) _menu.render(display);   // no faster redraw for it: a key draws the next frame
     // Following you: look again every few seconds (an unchanged frame doesn't refresh the panel).
@@ -160,6 +175,9 @@ private:
   bool _follow = true, _zoom_mode = false;
   bool _overlays = true;      // route, trail, waypoints, target (the menu's switch; not saved)
   PopupMenu _menu;
+  bool _goto = false;         // the menu is the Go to waypoint picker
+  uint8_t _gn = 0, _gi[WAYPOINT_CAPACITY];   // its rows: waypoint indexes, nearest first
+  char _gl[WAYPOINT_CAPACITY][24];           // and their labels (PopupMenu keeps pointers)
   uint8_t _rv[32];            // which 16-point blocks of the route's file reach the screen, for the view below
   int32_t _rv_cx = 0, _rv_cy = 0;
   uint32_t _rv_len = 0;
@@ -260,11 +278,40 @@ private:
 
   void openMenu() {
     const int sel = _menu.active ? _menu.selectedIndex() : 0;
+    int32_t tl, tn;
     _menu.begin("Map", 3);
     _menu.addItem("Back to me");
     _menu.addItem("Mark here");
     _menu.addValueItem(_overlays ? "Overlays: ON" : "Overlays: OFF");
+    _menu.addItem("Go to...");
+    if (_task->activeTargetPos(tl, tn)) _menu.addItem("Stop going");
     _menu.setSelected(sel);
+  }
+
+  // Pick a saved waypoint to head for: nearest first with its distance (from you, else in saved order).
+  void openGoto() {
+    WaypointStore& wp = _task->waypoints();
+    _gn = wp.count();
+    if (_gn == 0) { _task->showAlert("No waypoints", 1200); return; }
+    int32_t la, lo;
+    const bool have = _task->currentLocation(la, lo);
+    float dk[WAYPOINT_CAPACITY];
+    for (int k = 0; k < _gn; k++) {
+      const Waypoint& w = wp.at(k);
+      dk[k] = have ? geo::haversineKm(la, lo, w.lat_1e6, w.lon_1e6) : 0;
+      int j = k;
+      while (j > 0 && dk[_gi[j - 1]] > dk[k]) { _gi[j] = _gi[j - 1]; j--; }
+      _gi[j] = k;
+    }
+    _menu.begin("Go to", 3);
+    for (int k = 0; k < _gn; k++) {
+      const Waypoint& w = wp.at(_gi[k]);
+      char dist[12] = "";
+      if (have) geo::fmtDist(dist, sizeof(dist), dk[_gi[k]], _task->useImperial());
+      snprintf(_gl[k], sizeof(_gl[k]), "%s %s", w.label[0] ? w.label : "(unnamed)", dist);
+      _menu.addItem(_gl[k]);
+    }
+    _goto = true;
   }
 
   // A waypoint ("WP<n>") where you are while the map follows you, else at the cross.
@@ -528,6 +575,17 @@ private:
     geo::fmtDist(t, sizeof(t), geo::haversineKm(lat, lon, la, lo), _task->useImperial());
     const int tw = d.getTextWidth(t), th = d.getLineHeight();
     textBox(d, ex - tw / 2 - (int)(cosf(a) * (tw / 2 + 10)), ey - th / 2 - (int)(sinf(a) * (th / 2 + 9)), t);
+  }
+
+  // Top left, with a Locator target set and a fix: how far and which way from you ("0.8mi NE").
+  void drawHeading(DisplayDriver& d, int32_t lat, int32_t lon) {
+    int32_t la, lo;
+    if (!_task->activeTargetPos(la, lo)) return;
+    char t[20];
+    geo::fmtDist(t, sizeof(t), geo::haversineKm(lat, lon, la, lo), _task->useImperial());
+    const size_t k = strlen(t);
+    snprintf(t + k, sizeof(t) - k, " %s", geo::bearingCardinal(geo::bearingDeg(lat, lon, la, lo)));
+    textBox(d, 2, 2, t);
   }
 
   // The cross at the centre while panned: where Mark here puts a waypoint.
