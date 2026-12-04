@@ -336,6 +336,11 @@ struct KeyboardWidget {
   NodePrefs* prefs = nullptr;
   bool isT9() const { return _physical_t9_input || (prefs && prefs->keyboard_type == 1); }
   bool isPin() const { return pin_mode; }
+  // Where the cursor starts: on "q" on the Latin QWERTY letter page (row 0 is the digits), else the top row.
+  int startRow() const {
+    const uint8_t sc = mainScript();
+    return !isPin() && !isT9() && page == 0 && sc != NodePrefs::KB_ALPHABET_CYRILLIC && sc != NodePrefs::KB_ALPHABET_GREEK ? 1 : 0;
+  }
   // Which script occupies page 0 (the keyboard's default/opening page) and
   // which occupies page 1 (reached by the #@/abc cycle key) -- Settings >
   // Keyboard's Main/Additional rows. Additional equal to Main collapses to no
@@ -443,12 +448,12 @@ struct KeyboardWidget {
     accent_active = false;
     accent_group = -1;
     accent_sel = 0;
-    row = col = 0;
     page = 0;
     caps = false;
     caps_lock = false;
     pin_kb_mask_enabled = false;
     pin_mode = false;
+    row = startRow(); col = 0;
     strip_sel = 0;
     strip_group = -1;
     strip_dir = 0;
@@ -1363,8 +1368,8 @@ struct KeyboardWidget {
           deleteBeforeCursor();
         } else if (col == 1) {
           pin_mode = false;   // ABC switch: the user's own layout
-          row = col = 0;
           page = 0;
+          row = startRow(); col = 0;
           t9_cell = -1;
         } else {
           return DONE;                           // Submit
