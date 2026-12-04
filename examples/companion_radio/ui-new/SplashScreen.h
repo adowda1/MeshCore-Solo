@@ -48,48 +48,63 @@ public:
   }
 
 #ifdef MESHRTS
-  // MeshRTS: the pin-up (ui-core/Pinup.h) beside "meshrts" in the wordmark's lettering (above it on a
-  // portrait panel), the MeshRTS version, upstream version + build date, and the loading dots. One still frame.
+  // MeshRTS: the boot animation (ui-core/Pinup.h, from solo/wio-tracker-l1-eink/make_splash_art.py) on the
+  // left, "MeshRTS" beside it, the version, upstream version + build date, and the loading dots. One frame a
+  // render: each is a partial e-ink refresh (~0.4 s), so the panel itself sets the pace; live frames keep a
+  // full refresh from landing mid-animation. The last frame holds HOLD_MS, then Home. A portrait panel gets
+  // the art above the text. Bigger panels draw everything at a whole-pixel scale. Battery: ~7 partial
+  // refreshes once a boot.
+  uint8_t _frame = 0;
+  bool _held = false;
+  static const unsigned long HOLD_MS = 1500;
+
   int renderMeshRTS(DisplayDriver& display) {
     display.setTextSize(1);
     display.setColor(UIColor::primary_txt);
     const int lh = display.getLineHeight();
     const bool land = display.width() >= display.height();
-    int sc = 1;   // the pin-up and the lettering grow together on the bigger panels
-    while ((sc + 1) * pinup::H + 4 <= display.height() && (sc + 1) * (pinup::W + lettering::textW("meshrts", 2)) + 16 <= display.width()) sc++;
-    if (!land) { sc = 1; while ((sc + 1) * (pinup::H + lettering::LOGO_H) + lh * 2 + 30 <= display.height() && (sc + 1) * lettering::textW("meshrts", 2) + 4 <= display.width()) sc++; }
+    int sc = 1;
+    if (land) while ((sc + 1) * pinup::H <= display.height() && (sc + 1) * (pinup::W + pinup::WORD_W) + 16 <= display.width()) sc++;
+    else while ((sc + 1) * (pinup::H + pinup::WORD_H) + lh * 2 + 24 <= display.height() && (sc + 1) * pinup::WORD_W + 4 <= display.width()) sc++;
 
+    const int f = _frame < pinup::FRAMES ? _frame : pinup::FRAMES - 1;
     const int gw = pinup::W * sc, gh = pinup::H * sc;
-    const int gx = land ? 6 * sc : (display.width() - gw) / 2;
-    const int gy = land ? (display.height() - gh) / 2 : 4;
+    const int gx = land ? 4 * sc : (display.width() - gw) / 2;
+    const int gy = land ? (display.height() - gh) / 2 : 2;
     for (int r = 0; r < pinup::H; r++)
       for (int col = 0; col < pinup::W; ) {   // runs of inked pixels as one rect
-        if (!pinup::inked(col, r)) { col++; continue; }
+        if (!pinup::inked(f, col, r)) { col++; continue; }
         int e = col;
-        while (e + 1 < pinup::W && pinup::inked(e + 1, r)) e++;
+        while (e + 1 < pinup::W && pinup::inked(f, e + 1, r)) e++;
         display.fillRect(gx + col * sc, gy + r * sc, (e - col + 1) * sc, sc);
         col = e + 1;
       }
 
-    const int cx = land ? (gx + gw + 4 + display.width()) / 2 : display.width() / 2;
-    const int block_h = lettering::LOGO_H * sc + 6 * sc + lh * 2 + 2;
-    int y = land ? (display.height() - 8 - block_h) / 2 : gy + gh + 8;
-    const int word_w = lettering::textW("meshrts", 2) * sc;
-    if (word_w <= display.width() - 4) {
-      drawLettering(display, "meshrts", cx - word_w / 2, y, 2 * sc, sc);
-    } else {   // portrait 2.13" (122 px): "mesh" over "rts"
-      drawLettering(display, "mesh", cx - lettering::textW("mesh", 2) * sc / 2, y, 2 * sc, sc);
-      y += lettering::LOGO_H * sc + 3 * sc;
-      drawLettering(display, "rts", cx - lettering::textW("rts", 2) * sc / 2, y, 2 * sc, sc);
-    }
-    y += lettering::LOGO_H * sc + 6 * sc;
-    const char* v = strncmp(_solo_ver, "meshrts-", 8) == 0 ? _solo_ver + 9 : _solo_ver;
+    const int cx = land ? (gx + gw + 4 * sc + display.width()) / 2 : display.width() / 2;
+    const int ww = pinup::WORD_W * sc, wh = pinup::WORD_H * sc;
+    int y = land ? (display.height() - 8 - (wh + 6 * sc + lh * 2 + 2)) / 2 : gy + gh + 6;
+    const int wx = cx - ww / 2;
+    for (int r = 0; r < pinup::WORD_H; r++)
+      for (int col = 0; col < pinup::WORD_W; ) {
+        if (!pinup::wordInked(col, r)) { col++; continue; }
+        int e = col;
+        while (e + 1 < pinup::WORD_W && pinup::wordInked(e + 1, r)) e++;
+        display.fillRect(wx + col * sc, y + r * sc, (e - col + 1) * sc, sc);
+        col = e + 1;
+      }
+    y += wh + 6 * sc;
+    const char* v = strncmp(_solo_ver, "meshrts-", 8) == 0 ? _solo_ver + 8 : _solo_ver;
     display.drawTextCentered(cx, y, v[0] ? v : "dev");
     y += lh + 2;
     display.drawTextCentered(cx, y, _line2);
     drawLoadingDots(display, cx, display.height() - 2);
+
+    if (_frame < pinup::FRAMES - 1) { _frame++; return 1; }   // next frame as soon as the panel is done
+    if (!_held) { _held = true; dismiss_after = millis() + HOLD_MS; }
     return 1000;
   }
+
+  bool liveFrames() const override { return true; }
 #endif
 
   int render(DisplayDriver& display) override {

@@ -411,9 +411,15 @@ class HomeScreen : public UIScreen {
           d.drawUnreadBadge(W - m, y, r.n, sel, r.overflow);
           break;
         }
-        case Q_MORE:
+        case Q_MORE:   // "All tools" & co.: bold (drawn twice, a pixel apart), a rule under it
           d.setCursor(m, y); d.print(r.label);
+          d.setCursor(m + 1, y); d.print(r.label);
           d.drawTextRightAlign(W - m, y, ">");
+          d.drawTextRightAlign(W - m + 1, y, ">");
+          if (i + 1 < n) {
+            d.setColor(UIColor::primary_txt);
+            d.fillRect(m, y + lh + 1, W - 2 * m, 1);
+          }
           break;
         default:
           if (sel && _quick_edit) {   // a value being changed: arrows round it

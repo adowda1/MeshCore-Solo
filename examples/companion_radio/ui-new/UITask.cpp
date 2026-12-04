@@ -48,7 +48,11 @@ static const char KEY_STEP = (char)0xF4;
 #ifndef MESHCORE_VERSION
   #define MESHCORE_VERSION    "1.18.0"
 #endif
+#ifdef MESHRTS
+#define BOOT_SCREEN_MILLIS   6000   // the boot animation's upper bound: it closes HOLD_MS after its last frame (SplashScreen.h)
+#else
 #define BOOT_SCREEN_MILLIS   3000   // 3 seconds
+#endif
 
 #ifdef PIN_STATUS_LED
 #define LED_ON_MILLIS     20
