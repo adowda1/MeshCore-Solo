@@ -30,7 +30,7 @@ static const Key KEYS[] = {
   K("sound.volume", buzzer_volume), K("quiet", quiet_hours), K("quiet.from", quiet_from), K("quiet.until", quiet_to),
   K("melody.dm", notif_melody_dm), K("melody.channel", notif_melody_ch), K("melody.advert", notif_melody_ad),
   K("advert.sound", advert_sound_scope),
-  K("trail.spacing", trail_min_delta_idx), K("trail.pause", trail_autopause_idx), K("trail.lowbatt", trail_autosave_lowbatt),
+  K("trail.spacing", trail_min_delta_idx), K("trail.pause", trail_autopause_idx), K("trail.lowbatt", trail_autosave_lowbatt), K("trail.keep", trail_keep),
   K("gps.avg", gps_avg_idx),
   K("share.others", track_shared_loc), K("share.stop", loc_share_duration_idx), K("share.move", loc_share_move_idx),
   K("share.every", loc_share_interval_idx), K("share.heartbeat", loc_share_heartbeat_idx),

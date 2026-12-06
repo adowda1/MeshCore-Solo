@@ -93,14 +93,14 @@ class TrailScreen : public UIScreen {
   // (Start/Stop tracking, Reset). PopupMenu stores label pointers verbatim, so
   // the labels live in member buffers that get refreshed in openActionMenu()
   // and after every LEFT/RIGHT cycle.
-  enum ActionId { ACT_MIN_DIST, ACT_UNITS, ACT_GRID, ACT_AUTOPAUSE, ACT_MARK_AVG, ACT_AUTOSAVE, ACT_TOGGLE, ACT_SAVE, ACT_LOAD, ACT_RESET, ACT_EXPORT, ACT_EXPORT_SAVED, ACT_MARK, ACT_WAYPOINTS, ACT_FILE, ACT_SETTINGS,
+  enum ActionId { ACT_MIN_DIST, ACT_UNITS, ACT_GRID, ACT_AUTOPAUSE, ACT_MARK_AVG, ACT_AUTOSAVE, ACT_KEEP, ACT_DELETE_SAVED, ACT_TOGGLE, ACT_SAVE, ACT_LOAD, ACT_RESET, ACT_EXPORT, ACT_EXPORT_SAVED, ACT_MARK, ACT_WAYPOINTS, ACT_FILE, ACT_SETTINGS,
                  ACT_SHARE_NOW, ACT_TRACKBACK, ACT_ROUTES, ACT_ROUTE_GUIDE, ACT_TILES };
   // The action popup is multi-level: a short main menu, plus "Trail file…" and
   // "Settings…" submenus. _menu_level tracks which is open so input is routed
   // correctly (settings rows cycle with LEFT/RIGHT; everything else is Enter).
   // Live-share *config* lives in its own tool (Tools › Live Share); the map only
   // keeps the one-shot "Share my pos" action.
-  enum MenuLevel { ML_MAIN, ML_FILE, ML_SETTINGS, ML_CONFIRM_GPS, ML_CONFIRM_GPS_SHARE, ML_CONFIRM_RESET };
+  enum MenuLevel { ML_MAIN, ML_FILE, ML_SETTINGS, ML_CONFIRM_GPS, ML_CONFIRM_GPS_SHARE, ML_CONFIRM_RESET, ML_CONFIRM_DELETE };
   PopupMenu _action_menu;
   uint8_t   _menu_level = ML_MAIN;
   uint8_t   _act_map[16];  // max rows on any one level; pushAction guards the cap
@@ -112,6 +112,7 @@ class TrailScreen : public UIScreen {
   char      _act_autopause_label[24];
   char      _act_mark_avg_label[24];
   char      _act_autosave_label[24];
+  char      _act_keep_label[24];
   char      _act_toggle_label[20];
 
 
@@ -258,6 +259,11 @@ public:
           _menu_level = ML_MAIN;
           return true;
         }
+        if (_menu_level == ML_CONFIRM_DELETE) {
+          if (_action_menu.selectedIndex() == 0) { _task->core().trail.deleteSaved(); _task->showAlert("Saved trail deleted", 800); }
+          _menu_level = ML_MAIN;
+          return true;
+        }
         int sel = _action_menu.selectedIndex();
         ActionId act = (sel >= 0 && sel < _act_count) ? (ActionId)_act_map[sel] : ACT_TOGGLE;
         switch (act) {
@@ -270,6 +276,7 @@ public:
           case ACT_TILES:
           case ACT_MARK_AVG:
           case ACT_AUTOSAVE:
+          case ACT_KEEP:
           case ACT_AUTOPAUSE: return true;
           case ACT_SHARE_NOW:
             if (_task->hasGPS() && !_task->getGPSState()) { buildGpsConfirmMenu(true); return true; }   // its last fix may be stale
@@ -305,6 +312,7 @@ public:
           case ACT_SAVE:          handleSave();        break;
           case ACT_LOAD:          handleLoad();        break;
           case ACT_RESET:         buildResetConfirmMenu(); return true;
+          case ACT_DELETE_SAVED:  buildDeleteConfirmMenu(); return true;
           case ACT_EXPORT:        handleExport();      break;
           case ACT_EXPORT_SAVED:  handleExportSaved(); break;
         }
@@ -435,6 +443,8 @@ private:
               "Mark avg: %s", NodePrefs::gpsAvgLabel(p ? p->gps_avg_idx : 0));
     snprintf(_act_autosave_label, sizeof(_act_autosave_label),
               "Auto-save: %s", (p && p->trail_autosave_lowbatt) ? "ON" : "OFF");
+    snprintf(_act_keep_label, sizeof(_act_keep_label),
+              "Keep trail: %s", (p && p->trail_keep) ? "ON" : "OFF");
     snprintf(_act_toggle_label, sizeof(_act_toggle_label),
               "%s tracking",  _store->isActive() ? "Stop" : "Start");
   }
@@ -509,6 +519,13 @@ private:
     _action_menu.beginConfirm("Reset trail?", "Reset");
   }
 
+  // Same idiom for "Delete saved trail": removes /trail, defaults to Cancel.
+  void buildDeleteConfirmMenu() {
+    _menu_level = ML_CONFIRM_DELETE;
+    _act_count  = 0;
+    _action_menu.beginConfirm("Delete saved trail?", "Delete");
+  }
+
   // Trail-file submenu — only the operations that make sense right now.
   void buildFileMenu() {
     _menu_level = ML_FILE;
@@ -520,6 +537,7 @@ private:
     if (!_store->empty()) pushAction(ACT_EXPORT,       "Export (live)");
     if (saved)            pushAction(ACT_EXPORT_SAVED, "Export (saved)");
     if (!_store->empty()) pushAction(ACT_RESET,        "Reset trail");
+    if (saved)            pushAction(ACT_DELETE_SAVED, "Delete saved trail");
   }
 
   // Settings submenu — values cycled with LEFT/RIGHT (or Enter). View-aware:
@@ -533,6 +551,7 @@ private:
     pushSetting(ACT_AUTOPAUSE, _act_autopause_label);
     pushSetting(ACT_MARK_AVG,  _act_mark_avg_label);
     pushSetting(ACT_AUTOSAVE,  _act_autosave_label);
+    pushSetting(ACT_KEEP,      _act_keep_label);
     if (_view == V_SUMMARY) pushSetting(ACT_UNITS, _act_units_label);
     if (_view == V_MAP)     pushSetting(ACT_GRID,  _act_grid_label);
 #if FEAT_TILE_MAP
@@ -550,6 +569,7 @@ private:
     if (act == ACT_AUTOPAUSE && p){ cycleAutoPause(p, dir); _cfg_dirty = true; refreshActionLabels(); return true; }
     if (act == ACT_MARK_AVG  && p){ cycleMarkAvg(p, dir);   _cfg_dirty = true; refreshActionLabels(); return true; }
     if (act == ACT_AUTOSAVE  && p){ p->trail_autosave_lowbatt = !p->trail_autosave_lowbatt; _cfg_dirty = true; refreshActionLabels(); return true; }
+    if (act == ACT_KEEP      && p){ p->trail_keep = !p->trail_keep; _cfg_dirty = true; refreshActionLabels(); return true; }   // off: the engine drops /trail.live
     return false;
   }
 

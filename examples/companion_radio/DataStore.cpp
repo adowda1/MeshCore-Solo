@@ -325,6 +325,7 @@ static void sanitize(NodePrefs& p) {
   if (p.trail_autopause_idx >= NodePrefs::TRAIL_AUTOPAUSE_COUNT) p.trail_autopause_idx = 0;
   if (p.map_redraw_idx >= NodePrefs::MAP_REDRAW_COUNT) p.map_redraw_idx = 0;
   flag(p.trail_autosave_lowbatt, 0);
+  flag(p.trail_keep, 1);
   if ((p.route_follow & 0x7F) > 32) p.route_follow = 0;   // a slot; RouteGuide checks it's there
   if (p.gps_avg_idx >= NodePrefs::GPS_AVG_COUNT) p.gps_avg_idx = 0;
   flag(p.alarm_on, 0);

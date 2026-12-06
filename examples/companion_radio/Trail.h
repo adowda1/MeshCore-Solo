@@ -14,9 +14,8 @@
 // byte added here is a byte taken from the heap: at 1024 points (16 KB) free
 // heap fell to ~4 KB and the input/menu path started failing its allocations
 // while the periodic redraw kept running. Keep this conservative. The trail
-// survives auto-off (only
-// the display blanks) but is lost on reboot — user explicitly snapshots to a
-// LittleFS slot before powering down to keep it.
+// survives auto-off (only the display blanks); a reboot keeps it only with Keep
+// trail on (TrailEngine's /trail.live), or in the one manual Save slot (/trail).
 //
 // Samples are simplified in-stream as they arrive (see addPoint()): a straight
 // stretch is stored as just its two endpoints, no matter how long, while a

@@ -10,11 +10,12 @@
 
 class TrailEngine {
 public:
-  void begin(NodePrefs* prefs, const CourseEngine* course) { _prefs = prefs; _course = course; }
+  void begin(NodePrefs* prefs, const CourseEngine* course) { _prefs = prefs; _course = course; restoreLive(); }
 
   // Skips silently if no GPS fix; the min-delta gate inside addPoint() avoids
   // near-stationary spam.
   void loop() {
+    keepTick();
     if (!_trail.isActive()) { _pause_has_ref = false; _far_fixes = 0; }   // fresh ref on next start
     if (!_trail.isActive() || _prefs == NULL
         || (int32_t)(millis() - _next_sample_ms) < 0) return;
@@ -69,6 +70,7 @@ public:
   // (same file as the manual Trail › Save); guarded on count()>0 so an empty
   // trail can't wipe a previously saved one.
   void onShutdown() {
+    keepSave();   // the kept copy, if there are changes
     if (!_prefs || !_prefs->trail_autosave_lowbatt || _trail.count() == 0) return;
     save();
   }
@@ -82,25 +84,19 @@ public:
 
   bool isActive() const { return _trail.isActive(); }
   void setActive(bool on) { _trail.setActive(on); }
-  void reset() { _trail.setActive(false); _trail.clear(); }
+  void reset() { _trail.setActive(false); _trail.clear(); removeLive(); }
 
-  FileResult save() {
+  FileResult save() { return writeFile(TRAIL_FILE, TRAIL_TMP); }
+  // Delete the manual saved trail (/trail); the live one is untouched.
+  void deleteSaved() {
     DataStore* ds = the_mesh.getDataStore();
-    if (!ds) return FILE_NO_FS;
-    // Through a temp file: a write cut short (flash full, power lost mid-save)
-    // keeps the previous saved trail instead of leaving a torn /trail.
-    File f = ds->openWrite(TRAIL_TMP);
-    if (!f) return FILE_FAILED;
-    bool ok = _trail.writeTo(f);
-    f.close();
-    if (ok) ok = ds->commitFile(TRAIL_TMP, TRAIL_FILE);
-    else ds->removeFile(TRAIL_TMP);
-    return ok ? FILE_OK : FILE_FAILED;
+    if (ds) ds->removeFile(TRAIL_FILE);
   }
-  FileResult load() {
+  FileResult load() { return load(TRAIL_FILE); }
+  FileResult load(const char* path) {
     DataStore* ds = the_mesh.getDataStore();
     if (!ds) return FILE_NO_FS;
-    File f = ds->openRead(TRAIL_FILE);
+    File f = ds->openRead(path);
     if (!f) return FILE_MISSING;
     bool ok = _trail.readFrom(f);
     f.close();
@@ -116,6 +112,86 @@ public:
   }
 
 private:
+  // Through a temp file: a write cut short (flash full, power lost mid-save)
+  // keeps the previous file instead of leaving a torn one.
+  FileResult writeFile(const char* path, const char* tmp) {
+    DataStore* ds = the_mesh.getDataStore();
+    if (!ds) return FILE_NO_FS;
+    File f = ds->openWrite(tmp);
+    if (!f) return FILE_FAILED;
+    bool ok = _trail.writeTo(f);
+    f.close();
+    if (ok) ok = ds->commitFile(tmp, path);
+    else ds->removeFile(tmp);
+    return ok ? FILE_OK : FILE_FAILED;
+  }
+
+  // ── Kept live trail (/trail.live): survives a reboot ──────────────────────
+  // The file holds the points and the banked time; REC_FILE (empty) is there while
+  // recording, so a trail recording when the power went comes back recording (it
+  // starts with a gap, as after any stop). Written only on start/stop. Off on
+  // boards with a big trail (the L2 keeps its own journal on the card).
+  static constexpr const char* LIVE_FILE = "/trail.live";
+  static constexpr const char* LIVE_TMP  = "/trail.live.tmp";
+  static constexpr const char* REC_FILE  = "/trail.rec";
+  static const uint32_t KEEP_EVERY_MS = 120000UL;
+
+  bool keepOn() const { return TrailStore::CAPACITY <= 1024 && _prefs && _prefs->trail_keep; }
+  bool keepChanged() const { return _trail.seq() != _keep_seq || _trail.gen() != _keep_gen; }
+  void keepMark() { _keep_seq = _trail.seq(); _keep_gen = _trail.gen(); _keep_ms = millis(); }
+
+  void removeLive() {
+    DataStore* ds = the_mesh.getDataStore();
+    if (ds && _live_on_disk) ds->removeFile(LIVE_FILE);
+    _live_on_disk = false;
+    markRecording(false);
+    keepMark();
+  }
+
+  void markRecording(bool on) {
+    DataStore* ds = the_mesh.getDataStore();
+    if (!ds || on == _rec_on_disk) return;
+    if (on) { File f = ds->openWrite(REC_FILE); if (f) { f.close(); _rec_on_disk = true; } }
+    else    { ds->removeFile(REC_FILE); _rec_on_disk = false; }
+  }
+
+  // Write /trail.live if the trail changed since the last write; never an empty one.
+  void keepSave() {
+    if (!keepOn() || _trail.count() == 0 || !keepChanged()) return;
+    if (writeFile(LIVE_FILE, LIVE_TMP) == FILE_OK) _live_on_disk = true;
+    keepMark();   // after the write: writeTo() flushes the pending point (seq moves)
+  }
+
+  // Cheap: a few compares per call; the file is only written on a real change.
+  void keepTick() {
+    if (!_prefs) return;
+    if (!keepOn()) {   // turned off: the kept copy goes
+      if (_live_on_disk) removeLive();
+      return;
+    }
+    const bool act = _trail.isActive(), pau = _trail.isPaused();
+    if (act != _keep_was_active) markRecording(act);
+    const bool settled = (_keep_was_active && !act) || (act && pau && !_keep_was_paused);   // stopped, or just auto-paused
+    _keep_was_active = act; _keep_was_paused = pau;
+    if (settled) { keepSave(); return; }
+    if (act && !pau && (uint32_t)(millis() - _keep_ms) >= KEEP_EVERY_MS) keepSave();
+  }
+
+  // At boot (the DataStore is up): bring the kept trail back into an empty one.
+  void restoreLive() {
+    DataStore* ds = the_mesh.getDataStore();
+    if (!ds || !_prefs) return;
+    { File r = ds->openRead(REC_FILE); if (r) { r.close(); _rec_on_disk = true; } }
+    File f = ds->openRead(LIVE_FILE);
+    if (!f) { markRecording(false); keepMark(); return; }
+    f.close();
+    _live_on_disk = true;
+    if (!keepOn()) { removeLive(); return; }
+    if (_trail.count() == 0 && load(LIVE_FILE) != FILE_OK) { removeLive(); return; }
+    if (_rec_on_disk) { _trail.setActive(true); _keep_was_active = true; }   // it was recording: carry on
+    keepMark();
+  }
+
   NodePrefs*          _prefs  = nullptr;
   const CourseEngine* _course = nullptr;
   TrailStore _trail;
@@ -129,4 +205,7 @@ private:
   uint8_t  _far_fixes     = 0;   // paused: different fixes in a row past TRAIL_AUTOPAUSE_MOVE_M
   int32_t  _far_lat = 0, _far_lon = 0;   // the last of them
   uint32_t _last_move_ms = 0;
+  uint32_t _keep_seq = 0, _keep_gen = 0, _keep_ms = 0;   // the trail as /trail.live last had it
+  bool     _keep_was_active = false, _keep_was_paused = false;
+  bool     _live_on_disk = false, _rec_on_disk = false;
 };

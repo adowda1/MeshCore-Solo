@@ -250,6 +250,7 @@ static const Setting ALL[] = {
   IDX("Map redraw", "On move: only when you move", SEC_TRAIL, map_redraw_idx,
       NodePrefs::MAP_REDRAW_COUNT, optMapRedraw, nullptr),
   SW("Save on low battery", "The trail, before the battery runs out", SEC_TRAIL, trail_autosave_lowbatt, nullptr),
+  SW("Keep trail", "Survives a reboot", SEC_TRAIL, trail_keep, nullptr),
   IDX("Waypoint averaging", "Average fixes when marking", SEC_TRAIL, gps_avg_idx,
       NodePrefs::GPS_AVG_COUNT, optGpsAvg, nullptr),
 

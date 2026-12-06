@@ -13,6 +13,19 @@ version.
 
 Every device runs the same firmware; only the map pack differs.
 
+## v1.2.3 (2026-12-05)
+
+### The trail survives a reboot
+- The live trail is kept in its own file (`/trail.live`), separate from the one you save by hand.
+  - Saved every 2 minutes while it grows, and when it pauses or stops. Nothing is written if nothing changed.
+  - Restored at boot. If it was recording when the power went, it carries on recording (with a gap for the time
+    it was off).
+- New setting "Keep trail" (Trail > Settings, also in Settings), ON by default. OFF deletes the kept copy.
+- Reset trail also deletes the kept copy.
+- New Trail file > "Delete saved trail" (asks first) removes the trail you saved by hand.
+- Storage: 8 KB of flash for the kept trail.
+- Battery: one 8 KB flash write about every 2 minutes while moving; no GPS or screen cost.
+
 ## v1.2.2 (2026-12-05)
 
 ### Maps redraw only when something moved
