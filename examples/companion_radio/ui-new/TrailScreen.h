@@ -49,6 +49,8 @@ struct BoundedSerialPrint {
   }
 };
 
+#include "../ui-core/MapRedraw.h"
+
 #if FEAT_TILE_MAP
 // The offline tile map behind Trail's map view (UITask.cpp, after TileMapScreen: the Home mini map's backdrop).
 // trailMapBegin: the zoom to draw at (zfit, at most the pack's deepest) or -1; trailMapDraw draws and closes it.
@@ -77,6 +79,7 @@ class TrailScreen : public UIScreen {
   bool    _map_tiles      = true;   // the offline tile map behind the map view, when a pack covers it
   bool    _tiles_drawn    = false;  // the last map frame had tiles under it
   bool    _return_home    = false;  // entered via Home "Map" page → KEY_CANCEL returns to Home
+  MapRedraw _redraw;                // what the map frame showed (Map redraw: On move)
 
   // Waypoint management UI (list / nav / add / mark / rename / delete / send)
   // lives in its own component; TrailScreen delegates to it while it's active.
@@ -171,9 +174,24 @@ public:
     else                          renderSummary(display);
 
     if (_action_menu.active) _action_menu.render(display);
-    // Tiles cost ~0.1 s of flash reads a frame: the map view over them redraws every 5 s, recording or not.
-    if (_view == V_MAP && _tiles_drawn) return 5000;
+    // The map view (tiles cost ~0.1 s of flash reads a frame) redraws on movement, or at the Map redraw interval.
+    if (_view == V_MAP) {
+      int32_t la, lo;
+      const bool g = ownPos(la, lo);
+      _redraw.drawn(g, la, lo, *_store);
+      return MapRedraw::interval(_task->getNodePrefs());
+    }
     return _store->isActive() ? 1000 : 5000;
+  }
+
+  bool redrawDue() override {
+    if (_view != V_MAP || _wp.active() || _action_menu.active) return false;
+#if FEAT_ROUTES
+    if (_routes.active()) return false;
+#endif
+    int32_t la = 0, lo = 0;
+    const bool g = ownPos(la, lo);
+    return _redraw.due(_task->getNodePrefs(), g, la, lo, *_store);
   }
 
   // Forward the loop tick to the waypoint UI so GPS averaging (Mark avg) can

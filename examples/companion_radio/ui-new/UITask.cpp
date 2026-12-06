@@ -1902,6 +1902,7 @@ void UITask::loop() {
 #endif
 
   if (curr) curr->poll();
+  if (curr && _display && _display->isOn() && curr->redrawDue()) _next_refresh = 0;
 
   // A cable plugged in or pulled out: redraw at once, so the bolt by the
   // battery follows it instead of waiting for the screen's next refresh.

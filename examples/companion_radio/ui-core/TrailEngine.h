@@ -15,7 +15,7 @@ public:
   // Skips silently if no GPS fix; the min-delta gate inside addPoint() avoids
   // near-stationary spam.
   void loop() {
-    if (!_trail.isActive()) _pause_has_ref = false;   // fresh ref on next start
+    if (!_trail.isActive()) { _pause_has_ref = false; _far_fixes = 0; }   // fresh ref on next start
     if (!_trail.isActive() || _prefs == NULL
         || (int32_t)(millis() - _next_sample_ms) < 0) return;
     _next_sample_ms = millis() + (uint32_t)TrailStore::SAMPLING_SECS * 1000UL;
@@ -36,7 +36,14 @@ public:
       float moved = _pause_has_ref
           ? geo::haversineKm(_pause_ref_lat, _pause_ref_lon, la, lo) * 1000.0f
           : 1e9f;
-      if (!_pause_has_ref || moved >= (float)NodePrefs::TRAIL_AUTOPAUSE_MOVE_M) {
+      const bool far = !_pause_has_ref || moved >= (float)NodePrefs::TRAIL_AUTOPAUSE_MOVE_M;
+      // Paused: it takes RESUME_FIXES different fixes in a row past the range to resume. A stray one is GPS
+      // jitter, and a fix that stays the same is the last one before the GPS slept (it keeps reporting it).
+      if (!far || !_trail.isPaused()) _far_fixes = 0;
+      else if (_far_fixes == 0 || la != _far_lat || lo != _far_lon) { if (_far_fixes < RESUME_FIXES) _far_fixes++; }
+      _far_lat = la; _far_lon = lo;
+      if (far && (!_trail.isPaused() || _far_fixes >= RESUME_FIXES)) {
+        _far_fixes = 0;
         _pause_ref_lat = la; _pause_ref_lon = lo;
         _pause_has_ref = true;
         _last_move_ms  = now;
@@ -118,5 +125,8 @@ private:
   // delay, the trail is auto-paused.
   int32_t  _pause_ref_lat = 0, _pause_ref_lon = 0;
   bool     _pause_has_ref = false;
+  static const uint8_t RESUME_FIXES = 5;
+  uint8_t  _far_fixes     = 0;   // paused: different fixes in a row past TRAIL_AUTOPAUSE_MOVE_M
+  int32_t  _far_lat = 0, _far_lon = 0;   // the last of them
   uint32_t _last_move_ms = 0;
 };

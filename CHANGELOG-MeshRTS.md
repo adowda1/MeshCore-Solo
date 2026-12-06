@@ -13,6 +13,18 @@ version.
 
 Every device runs the same firmware; only the map pack differs.
 
+## v1.2.2 (2026-12-05)
+
+### Maps redraw only when something moved
+- New setting "Map redraw" (Settings > Map options): On move (default), 5 s, 15 s, 30 s or 60 s.
+- It applies to the Home mini map, Tools > Map and the Trail map.
+  - On move: the map redraws only when you move about 10 m, or the trail gets a new point or its end moves.
+  - A timed option redraws at that interval instead.
+- Auto-pause now needs five different GPS fixes in a row away from the spot before it resumes, so indoor GPS jitter
+  (or the last fix before the GPS slept) no longer
+  un-pauses the trail.
+- Battery: no tile re-reads while you stand still, and a paused trail stays paused so the GPS can sleep.
+
 ## v1.2.1 (2026-12-04)
 
 ### Maps: the trail you walked stands out

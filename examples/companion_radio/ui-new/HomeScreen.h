@@ -143,6 +143,7 @@ class HomeScreen : public UIScreen {
   // screen's job (see UITask::pickFavouriteTarget) -- the dial doesn't carry a
   // second browser for contacts, rooms and channels.
   PopupMenu _tile_menu;
+  MapRedraw _map_redraw;   // what the map page's last frame showed (Map redraw: On move)
   int       _pin_target_slot = -1;
 
   UITask* _task;
@@ -1713,9 +1714,18 @@ public:
       display.slideCompose(_slide_dir * (int)(display.width() * slide + 0.5f));
       anim_ms = 15;
     }
+    // The map page redraws on movement, or at the Map redraw interval (tiles are re-read each draw).
+    int map_ms = 0;
+    if (_page == HomePage::MAP) {
+      int32_t mla = 0, mlo = 0;
+      const bool g = _task->currentLocation(mla, mlo);
+      _map_redraw.drawn(g, mla, mlo, _task->trail());
+      map_ms = MapRedraw::interval(_node_prefs);
+    }
     if (Features::IS_EINK) {
       // slow display: poll every 30 s; inbound msgs force immediate refresh via notify()
-      return (mq_delay > 0 && mq_delay < Features::HOME_REFRESH_MS) ? mq_delay : Features::HOME_REFRESH_MS;
+      const int base = map_ms ? map_ms : (int)Features::HOME_REFRESH_MS;
+      return (mq_delay > 0 && mq_delay < base) ? mq_delay : base;
     }
     if (_page == HomePage::CLOCK) {
       bool show_sec = !_node_prefs || !_node_prefs->clock_hide_seconds;
@@ -1723,9 +1733,16 @@ public:
       if (anim_ms > 0 && anim_ms < ret) ret = anim_ms;
       return (mq_delay > 0 && mq_delay < ret) ? mq_delay : ret;
     }
-    int ret = 5000;
+    int ret = map_ms ? map_ms : 5000;
     if (anim_ms > 0 && anim_ms < ret) ret = anim_ms;
     return (mq_delay > 0 && mq_delay < ret) ? mq_delay : ret;
+  }
+
+  bool redrawDue() override {
+    if (_page != HomePage::MAP || _tile_menu.active) return false;
+    int32_t la = 0, lo = 0;
+    const bool g = _task->currentLocation(la, lo);
+    return _map_redraw.due(_node_prefs, g, la, lo, _task->trail());
   }
 
   // One button: a click walks the page's rows (the quick panels, the

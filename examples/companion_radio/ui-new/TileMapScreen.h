@@ -20,6 +20,7 @@
 // file is open only while the map is the current screen (closed by onHide()).
 
 #include "../ui-core/TileMap.h"
+#include "../ui-core/MapRedraw.h"
 #include "PopupMenu.h"
 #include <math.h>
 
@@ -155,8 +156,16 @@ public:
     if (gps) drawHeading(display, lat, lon);
     if (_error) message(display, "Map read error");
     if (_menu.active) _menu.render(display);   // no faster redraw for it: a key draws the next frame
-    // Following you: look again every few seconds (an unchanged frame doesn't refresh the panel).
-    return _follow && gps ? 5000 : 60000;
+    // Following you: redraw on movement, or at the Map redraw interval (an unchanged frame doesn't refresh the panel).
+    _redraw.drawn(gps, lat, lon, _task->trail());
+    return _follow && gps ? MapRedraw::interval(_task->getNodePrefs()) : 60000;
+  }
+
+  bool redrawDue() override {
+    if (!_follow || !_pack.ok()) return false;
+    int32_t lat = 0, lon = 0;
+    const bool gps = _task->currentLocation(lat, lon);
+    return _redraw.due(_task->getNodePrefs(), gps, lat, lon, _task->trail());
   }
 
   // Home > Map page backdrop. previewBegin opens the pack for one frame and returns the zoom to draw at --
@@ -214,6 +223,7 @@ private:
   tilemap::TilePack _pack;
   tilemap::View _view;
   bool _follow = true, _zoom_mode = false;
+  MapRedraw _redraw;          // what the last frame showed (Map redraw: On move)
   bool _overlays = true;      // route, trail, waypoints, target (the menu's switch; not saved)
   PopupMenu _menu;
   bool _goto = false;         // the menu is the Go to waypoint picker

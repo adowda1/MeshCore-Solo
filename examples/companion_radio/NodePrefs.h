@@ -499,6 +499,9 @@ struct NodePrefsFields {
   // sampling) after the device has sat still for this long, and resume on the
   // next real movement. 0 = off. Index into trailAutoPauseSecs.
   uint8_t  trail_autopause_idx;
+  // How often the map views redraw: 0 = only when you move (default), else an
+  // index into mapRedrawSecs. A redraw re-reads tiles from flash.
+  uint8_t  map_redraw_idx;
   // Auto-save the live GPS trail to /trail on shutdown (covers the low-battery
   // auto-shutdown, which otherwise loses the whole route). Only writes when the
   // trail has points and the toggle is on. 0 = off (default), 1 = on.
@@ -697,6 +700,16 @@ struct NodePrefsFields {
   static const char* trailAutoPauseLabel(uint8_t idx) {
     static const char* L[TRAIL_AUTOPAUSE_COUNT] = { "Off", "1m", "2m", "5m" };
     return L[idx < TRAIL_AUTOPAUSE_COUNT ? idx : 0];
+  }
+  // Map redraw interval (seconds). 0 = on move.
+  static const uint8_t MAP_REDRAW_COUNT = 5;
+  static uint16_t mapRedrawSecs(uint8_t idx) {
+    static const uint16_t S[MAP_REDRAW_COUNT] = { 0, 5, 15, 30, 60 };
+    return S[idx < MAP_REDRAW_COUNT ? idx : 0];
+  }
+  static const char* mapRedrawLabel(uint8_t idx) {
+    static const char* L[MAP_REDRAW_COUNT] = { "On move", "5 s", "15 s", "30 s", "60 s" };
+    return L[idx < MAP_REDRAW_COUNT ? idx : 0];
   }
   // Movement under this many metres counts as "stationary" for auto-pause.
   // Deliberately coarser than the trail min-delta gate (and independent of it)
@@ -984,7 +997,7 @@ class NodePrefs : public NodePrefsFields, public ConfigSerializer {
   void gpsSolo(Section& s) {
     s.def("imperial", units_imperial);
     s.def("tr_delta", trail_min_delta_idx); s.def("tr_pace", trail_show_pace);
-    s.def("tr_pause", trail_autopause_idx); s.def("tr_lowbatt", trail_autosave_lowbatt);
+    s.def("tr_pause", trail_autopause_idx); s.def("map_redraw", map_redraw_idx);s.def("tr_lowbatt", trail_autosave_lowbatt);
     s.def("rt_follow", route_follow); s.def("rt_seg", route_seg);
     s.def("avg", gps_avg_idx); s.def("trk_shared", track_shared_loc);
     s.def("adv_auto", advert_auto_interval_sec); s.def("adv_prec", advert_loc_prec);

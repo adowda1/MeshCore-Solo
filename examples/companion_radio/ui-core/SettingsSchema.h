@@ -80,6 +80,10 @@ static void optAutoPause(uint8_t v, char* b, int n, const NodePrefs&) {
   uint16_t s = NodePrefs::trailAutoPauseSecs(v);
   if (s == 0) snprintf(b, n, "Off"); else snprintf(b, n, "%u min", (unsigned)(s / 60));
 }
+static void optMapRedraw(uint8_t v, char* b, int n, const NodePrefs&) {
+  uint16_t s = NodePrefs::mapRedrawSecs(v);
+  if (s == 0) snprintf(b, n, "On move"); else snprintf(b, n, "%u s", (unsigned)s);
+}
 static void optGpsAvg(uint8_t v, char* b, int n, const NodePrefs&) {
   uint16_t s = NodePrefs::gpsAvgSecs(v);
   if (s == 0) snprintf(b, n, "Off"); else snprintf(b, n, "%u s", (unsigned)s);
@@ -243,6 +247,8 @@ static const Setting ALL[] = {
 #endif
   IDX("Auto-pause", "Pause when standing still", SEC_TRAIL, trail_autopause_idx,
       NodePrefs::TRAIL_AUTOPAUSE_COUNT, optAutoPause, nullptr),
+  IDX("Map redraw", "On move: only when you move", SEC_TRAIL, map_redraw_idx,
+      NodePrefs::MAP_REDRAW_COUNT, optMapRedraw, nullptr),
   SW("Save on low battery", "The trail, before the battery runs out", SEC_TRAIL, trail_autosave_lowbatt, nullptr),
   IDX("Waypoint averaging", "Average fixes when marking", SEC_TRAIL, gps_avg_idx,
       NodePrefs::GPS_AVG_COUNT, optGpsAvg, nullptr),
