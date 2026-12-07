@@ -2146,6 +2146,7 @@ TrailStore& UITask::trail() { return _core->trail.store(); }
 
 bool UITask::currentCourse(int& deg_out) const { return _core->course.currentCourse(deg_out); }
 bool UITask::currentLocation(int32_t& lat, int32_t& lon) const { return _core->course.currentLocation(lat, lon); }
+bool UITask::lastFix(int32_t& lat, int32_t& lon, uint32_t& age_secs) const { return _core->course.lastFix(lat, lon, age_secs); }
 
 bool UITask::sendLocationShare(int32_t lat, int32_t lon) { return _core->live_share.send(lat, lon); }
 void UITask::restartLocShareClock()   { _core->live_share.restartClock(); }

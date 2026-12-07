@@ -13,6 +13,16 @@ version.
 
 Every device runs the same firmware; only the map pack differs.
 
+## v1.2.4 (2026-12-07)
+
+### Map: Back to me works after panning
+- Back to me (and Left in zoom mode) used to do nothing after a pan: the GPS had gone back to its duty cycle, which
+  drops the fix while it sleeps.
+  - Now it goes to your current position, or else your last one since boot; the next fix moves the map onto you.
+  - With no fix since boot it shows "Waiting for GPS".
+- Back to me does not force the GPS back on, so you can pan around while standing still. Reopening the map does.
+- Battery: no extra GPS, screen or CPU cost.
+
 ## v1.2.3 (2026-12-05)
 
 ### The trail survives a reboot

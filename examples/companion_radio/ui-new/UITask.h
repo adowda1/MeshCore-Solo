@@ -520,6 +520,8 @@ public:
   // / compass / map screens. Course is independent of trail logging.
   bool currentCourse(int& deg_out) const;
   bool currentLocation(int32_t& lat, int32_t& lon) const;
+  // The last fix since boot (RAM only) and its age: for when the GPS is asleep between duty-cycle wakes.
+  bool lastFix(int32_t& lat, int32_t& lon, uint32_t& age_secs) const;
   void playMelody(const char* melody);
   void stopMelody();
   bool isMelodyPlaying();

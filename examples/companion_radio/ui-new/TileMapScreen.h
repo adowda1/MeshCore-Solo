@@ -34,8 +34,9 @@ public:
 
   explicit TileMapScreen(UITask* task) : _task(task) {}
 
-  // GPS stays on (not duty-cycled) while the map follows you, for 3 minutes after the last key (UITask).
-  bool wantsLiveGps() const { return _pack.ok() && _follow && millis() - _last_key_ms < 180000UL; }
+  // GPS stays on (not duty-cycled) while the map follows you from opening, for 3 minutes after the last key
+  // (UITask). A pan ends that until the map is opened again: Back to me follows on the duty-cycled fixes.
+  bool wantsLiveGps() const { return _pack.ok() && _follow && _live_gps && millis() - _last_key_ms < 180000UL; }
 
   // The "you" marker: a square ring and dot on a white halo (also used by the Home map page).
   static void drawYou(DisplayDriver& d, int x, int y) {
@@ -51,7 +52,7 @@ public:
     _menu.active = false; _goto = false;
     _error = 0;
     openPack();
-    _follow = true;
+    _follow = true; _live_gps = true;
     if (_pack.ok()) centreStart();
   }
 
@@ -103,7 +104,7 @@ public:
       case KEY_RIGHT: _view.pan(step, 0);  break;
       default: return false;
     }
-    _follow = false;
+    _follow = false; _live_gps = false;
     return true;
   }
 
@@ -222,7 +223,7 @@ private:
   FileSource _src;
   tilemap::TilePack _pack;
   tilemap::View _view;
-  bool _follow = true, _zoom_mode = false;
+  bool _follow = true, _live_gps = true, _zoom_mode = false;
   MapRedraw _redraw;          // what the last frame showed (Map redraw: On move)
   bool _overlays = true;      // route, trail, waypoints, target (the menu's switch; not saved)
   PopupMenu _menu;
@@ -276,9 +277,14 @@ private:
     }
   }
 
+  // Back to me. After a pan the GPS is on its duty cycle, which drops the fix while it sleeps -- so without a
+  // live fix, go to the last one; the next duty-cycle fix pulls the map onto you. GPS is not forced back on.
   void followMe() {
     int32_t lat, lon;
-    if (_task->currentLocation(lat, lon)) { _follow = true; toWorld(lat, lon, _view.z, _view.cx, _view.cy); }
+    uint32_t age;
+    _follow = true;
+    if (_task->currentLocation(lat, lon) || _task->lastFix(lat, lon, age)) toWorld(lat, lon, _view.z, _view.cx, _view.cy);
+    else _task->showAlert("Waiting for GPS", 1200);
   }
 
   void zoom(int dz) {
