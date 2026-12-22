@@ -13,6 +13,17 @@ version.
 
 Every device runs the same firmware; only the map pack differs.
 
+## v1.2.5 (2026-12-22)
+
+### Front light: hold Up, press Back
+- For a front-lit panel switched by GPIO1 (pin 02). Hold the joystick Up, then press Back: the light turns on or off.
+  - Works on any screen, also locked or with the screen off. Up and Back do nothing else during it.
+  - It sets GPIO1 to Output by itself. If GPIO1 is set to Input or Analog it is left alone and says so.
+  - Tools > GPIO > GPIO1 still works and shows the same state.
+- Powering off turns the light off first (also at a low-battery shutdown). A restart keeps it as it was.
+- Hold Back (SOS, if you turned that on) and Back + 3x Enter (lock) are unchanged.
+- Battery: no cost while the light is off. While on it draws whatever the light's resistor allows; there is no timer.
+
 ## v1.2.4 (2026-12-07)
 
 ### Map: Back to me works after panning

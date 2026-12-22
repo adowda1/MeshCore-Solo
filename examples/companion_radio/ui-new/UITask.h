@@ -174,6 +174,9 @@ class UITask : public UITaskBase, public UiCoreHost {
   int      _sos_left = 0;              // countdown second last beeped
   unsigned long _back_held_at = 0;     // 0 = not held, or already acted on
   unsigned long _back_up_at = 0;       // when Back was let go (0: held)
+#if defined(FRONTLIGHT_GPIO)
+  MomentaryButton* _light_up = nullptr;   // the Up held in a light toggle, until both buttons are let go
+#endif
 
 
 
@@ -616,6 +619,9 @@ public:
   bool gpioSupportsAnalog(int idx) const;    // true only for GPIO1/GPIO2 (AIN0/AIN5)
   void setGpioMode(int idx, uint8_t mode);   // 0=Off 1=In 2=Out-low 3=Out-high 4=Analog; applies + persists
   void applyAllGpioModes();                  // boot-time restore from NodePrefs, called from begin()
+#if defined(FRONTLIGHT_GPIO)
+  void toggleFrontLight();                   // hold Up, press Back: the front light wired to that GPIO
+#endif
   void applyBrightness();
   // Settings changed through the schema (ui-core/SettingsSchema.h).
   void applyDisplayPrefs() override { applyBrightness(); applyUiScale(); _next_refresh = 0; }

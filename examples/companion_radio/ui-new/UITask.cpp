@@ -1150,6 +1150,12 @@ bool UITask::savePrefsIfDirty(bool& dirty) {
   hardware-agnostic pre-shutdown activity should be done here
 */
 void UITask::shutdown(bool restart){
+#if defined(FRONTLIGHT_GPIO)
+  // Pins keep their state in SYSTEMOFF: a light left on would drain the battery.
+  bool light_out, light_on;
+  if (!restart && botGetGPIO(FRONTLIGHT_GPIO, light_out, light_on) && light_out && light_on)
+    setGpioMode(FRONTLIGHT_GPIO, 2);
+#endif
   // Every screen that edits NodePrefs (Settings, Bot, Trail, Locator, GPS
   // sharing, etc.) only persists on its OWN "Cancel"/exit path (see each
   // screen's own savePrefsIfDirty(_dirty) call) -- there was previously no
@@ -1657,6 +1663,20 @@ void UITask::loop() {
   if (_lock_seq_used && millis() - _lock_seq_ms > 5000) {
     _lock_seq_used = false;  // safety reset if Back release event was missed
   }
+#if defined(FRONTLIGHT_GPIO)
+  // Up held, then Back pressed: the front light. Up is the button that reads as
+  // Up with the panel's rotation. Acts as Back goes down (_back_up_at is only
+  // cleared below), and not on its contact bounce.
+  if (back_btn.isPressed() && _back_up_at && millis() - _back_up_at > 50 && !_lock_seq_used) {
+    static const struct { MomentaryButton* btn; uint8_t key; } dirs[] = {
+      { &joystick_up, KEY_UP }, { &joystick_down, KEY_DOWN }, { &joystick_left, KEY_LEFT }, { &joystick_right, KEY_RIGHT } };
+    for (const auto& d : dirs) {
+      if ((uint8_t)rotateJoystickKey((char)d.key, joy_rot) != KEY_UP || !d.btn->isPressed()) continue;
+      _light_up = d.btn;
+      toggleFrontLight();
+    }
+  }
+#endif
   // The lock sequence lives while Back is held. A long hold gives no click on
   // release, so a sequence left half done stayed and kept the SOS hold off:
   // cleared once Back has been up past the click window.
@@ -1668,7 +1688,11 @@ void UITask::loop() {
   }
   // Back held on its own: past the button's long press, so no click comes of it.
   // Enter during the hold is the lock sequence, not this.
-  if (!back_btn.isPressed() || user_btn.isPressed() || _lock_seq_count > 0 || _lock_seq_used) {
+  bool back_taken = user_btn.isPressed() || _lock_seq_count > 0 || _lock_seq_used;
+#if defined(FRONTLIGHT_GPIO)
+  back_taken = back_taken || _light_up;   // the light toggle's Back starts no SOS
+#endif
+  if (!back_btn.isPressed() || back_taken) {
     _back_held_at = back_btn.isPressed() ? 1 : 0;   // 1: spoken for until released
   } else if (_back_held_at == 0) {
     _back_held_at = (millis() - 2) | 2;   // never 0 or 1, never ahead of millis(): ahead, the next pass read 3 s held
@@ -1677,6 +1701,14 @@ void UITask::loop() {
     onBackHeld();
   }
   ev = back_btn.check();
+#if defined(FRONTLIGHT_GPIO)
+  if (_light_up) {   // neither button is also a key
+    ev = BUTTON_EVENT_NONE;
+    back_btn.cancelClick();
+    _light_up->cancelClick();
+    if (!back_btn.isPressed() && !_light_up->isPressed()) _light_up = nullptr;
+  }
+#endif
   if (ev == BUTTON_EVENT_CLICK) {
     if (_lock_seq_count > 0 || _lock_seq_used) {
       // Back released mid-sequence or after completing it — cancel/suppress
@@ -2470,6 +2502,30 @@ void UITask::applyAllGpioModes() {
   }
 #endif
 }
+
+#if defined(FRONTLIGHT_GPIO)
+// Works locked and with the screen off too. Saved like any GPIO state, so the
+// light comes back after a restart; shutdown() turns it off for a power-off.
+// A pin set to Input or Analog has something else wired to it: left alone.
+void UITask::toggleFrontLight() {
+  uint8_t* f = _node_prefs ? gpioModeField(_node_prefs, FRONTLIGHT_GPIO) : NULL;
+  if (!f) return;
+  the_mesh.noteUserInput();
+  if (_display && !_display->isOn()) _display->turnOn();
+  if (_locked) _lock_wake_until = millis() + 2000;
+  else if (autoOffMillis() > 0) _auto_off = millis() + autoOffMillis();
+  if (*f == 1 || *f == 4) {
+    char msg[24];
+    snprintf(msg, sizeof(msg), "GPIO%d is an input", FRONTLIGHT_GPIO);
+    showAlert(msg, 1500);
+  } else {
+    const bool on = (*f != 3);
+    setGpioMode(FRONTLIGHT_GPIO, on ? 3 : 2);
+    showAlert(on ? "Light on" : "Light off", 800);
+  }
+  _next_refresh = 0;
+}
+#endif
 
 bool UITask::botSetGPIO(int idx, bool on) {
 #if defined(PIN_GPIO1)
